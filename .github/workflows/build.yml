@@ -42,20 +42,32 @@ jobs:
           toolchain: 1.100.1
           components: clippy, rustfmt
 
-      - name: Verify directory structure
+      - name: Verify repositories
         shell: pwsh
         run: |
-          Write-Host "Workspace contents:"
-          Get-ChildItem D:\a\impulse
-          if (!(Test-Path "D:\a\impulse\impulse\impulse\Cargo.toml")) {
-            throw "Main Cargo.toml not found!"
-          }
-          if (!(Test-Path "D:\a\impulse\impulse-overlay\crates\gpu\Cargo.toml")) {
-            throw "impulse-overlay GPU Cargo.toml not found!"
+          Write-Host "Workspace: $env:GITHUB_WORKSPACE"
+          Get-ChildItem $env:GITHUB_WORKSPACE
+
+          $main = "$env:GITHUB_WORKSPACE\impulse\Cargo.toml"
+          $overlay = "$env:GITHUB_WORKSPACE\impulse-overlay\crates\gpu\Cargo.toml"
+          $ui = "$env:GITHUB_WORKSPACE\tweak-ui\Cargo.toml"
+
+          if (!(Test-Path $main)) {
+            throw "Impulse Cargo.toml not found: $main"
           }
 
+          if (!(Test-Path $overlay)) {
+            throw "Overlay GPU Cargo.toml not found: $overlay"
+          }
+
+          if (!(Test-Path $ui)) {
+            throw "Tweak UI Cargo.toml not found: $ui"
+          }
+
+          Write-Host "All repositories found successfully."
+
       - name: Build Impulse
-        working-directory: D:\a\impulse\impulse\impulse
+        working-directory: impulse
         shell: pwsh
         run: cargo build --release --locked
 
@@ -63,4 +75,4 @@ jobs:
         uses: actions/upload-artifact@v6
         with:
           name: impulse-windows-release
-          path: impulse/impulse/target/release/
+          path: impulse/target/release/
