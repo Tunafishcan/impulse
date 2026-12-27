@@ -42,8 +42,21 @@ jobs:
           toolchain: 1.100.1
           components: clippy, rustfmt
 
+      - name: Verify directory structure
+        shell: pwsh
+        run: |
+          Write-Host "Workspace contents:"
+          Get-ChildItem D:\a\impulse
+          if (!(Test-Path "D:\a\impulse\impulse\impulse\Cargo.toml")) {
+            throw "Main Cargo.toml not found!"
+          }
+          if (!(Test-Path "D:\a\impulse\impulse-overlay\crates\gpu\Cargo.toml")) {
+            throw "impulse-overlay GPU Cargo.toml not found!"
+          }
+
       - name: Build Impulse
-        working-directory: impulse/impulse
+        working-directory: D:\a\impulse\impulse\impulse
+        shell: pwsh
         run: cargo build --release --locked
 
       - name: Upload build artifacts
