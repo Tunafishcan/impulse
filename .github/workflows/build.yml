@@ -2,68 +2,52 @@
 name: Build Impulse
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - master
   pull_request:
-    branches:
-      - master
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  build-windows:
-    name: Build Windows x64
+  build:
+    name: Build Windows (Release)
     runs-on: windows-latest
 
     steps:
       - name: Checkout Impulse
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: impulse
 
+      - name: Checkout impulse-overlay
+        uses: actions/checkout@v5
+        with:
+          repository: tweak-for-me/impulse-overlay
+          ref: v0.1.0
+          path: impulse-overlay
+
       - name: Checkout tweak-ui
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: tweak-for-me/tweak-ui
+          ref: master
           path: tweak-ui
 
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@1.100.1
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
-
-      - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24.15.0'
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 10
-
-      - name: Build UI panel
-        working-directory: impulse
-        shell: pwsh
-        run: .\scripts\panel.ps1
+          toolchain: 1.100.1
+          components: clippy, rustfmt
 
       - name: Build Impulse
-        working-directory: impulse
-        shell: pwsh
+        working-directory: impulse/impulse
         run: cargo build --release --locked
 
-      - name: Upload executable
-        uses: actions/upload-artifact@v4
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v6
         with:
-          name: Impulse-Windows-x64
-          path: impulse/target/release/Impulse.exe
-          if-no-files-found: error
-          retention-days: 7
+          name: impulse-windows-release
+          path: impulse/impulse/target/release/
