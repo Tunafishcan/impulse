@@ -1,0 +1,69 @@
+
+name: Build Impulse
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows x64
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Impulse
+        uses: actions/checkout@v4
+        with:
+          path: impulse
+
+      - name: Checkout tweak-ui
+        uses: actions/checkout@v4
+        with:
+          repository: tweak-for-me/tweak-ui
+          path: tweak-ui
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          components: rustfmt, clippy
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24.15.0'
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Build UI panel
+        working-directory: impulse
+        shell: pwsh
+        run: .\scripts\panel.ps1
+
+      - name: Build Impulse
+        working-directory: impulse
+        shell: pwsh
+        run: cargo build --release --locked
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: Impulse-Windows-x64
+          path: impulse/target/release/Impulse.exe
+          if-no-files-found: error
+          retention-days: 7
