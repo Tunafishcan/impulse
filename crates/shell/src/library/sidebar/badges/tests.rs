@@ -10,7 +10,7 @@ fn engine(id: &str, tag: &str, role: Role) -> Engine {
 }
 
 fn words() -> Words {
-    Words { live: "Live".into(), waiting: "Waiting".into(), update: "Update".into(), no_trainer: "No trainer".into() }
+    Words { live: "Live".into(), waiting: "Waiting".into(), outdated: "May not work".into(), no_trainer: "No trainer".into() }
 }
 
 /// A tab of `engine` holding `held` trainers.
@@ -70,15 +70,15 @@ fn the_run_comes_first_then_the_engine_in_use_washed_then_the_others_framed() {
 }
 
 #[test]
-fn a_waiting_run_and_an_update_come_before_the_engines() {
+fn a_waiting_run_and_an_outdated_trainer_come_before_the_engines() {
     let game = game(vec![tab("wand", 1)], Some("wand"), Support::UpdatePending);
     let (marks, _) = shown(&game, Run::Waiting, &both(), false);
     let words: Vec<_> = marks.iter().map(|(word, _, framed)| (word.as_str(), *framed)).collect();
-    assert_eq!(words, [("Waiting", true), ("Update", false), ("Wand", false)]);
+    assert_eq!(words, [("Waiting", true), ("May not work", false), ("Wand", false)]);
 }
 
 #[test]
-fn a_retired_trainer_promises_no_update() {
+fn a_retired_trainer_is_not_marked_outdated() {
     let mut game = game(vec![tab("wand", 1)], Some("wand"), Support::UpdatePending);
     game.tabs[0].current.as_mut().unwrap().offer.retired = true;
     let (marks, _) = shown(&game, Run::Idle, &both(), false);

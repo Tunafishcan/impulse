@@ -27,7 +27,7 @@ use crate::{
     sources::{Sources, SourcesChanged},
     ui::text::{Texts, content_locale},
 };
-pub use title::title;
+pub use title::{outdated, title};
 
 pub enum TrainerEvent {
     /// The copy the game shows is another: the first, a newer one, the one that waited, or its engine's again.

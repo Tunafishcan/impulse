@@ -12,7 +12,7 @@ use std::{
 };
 
 use blocking::unblock;
-use futures::{StreamExt, stream};
+use futures::{StreamExt, TryStreamExt, stream};
 use model::{Cloud, Failure, FailureKind, Object};
 
 use super::{Cursor, Report};
@@ -188,6 +188,10 @@ async fn bring(cloud: &dyn Cloud, dir: &Path, name: String, copies: Vec<Object>)
         return Moved { refused, outcome };
     }
     Moved { refused, outcome: Ok(Outcome::Skipped) }
+}
+
+pub(super) async fn drop_all(cloud: &dyn Cloud, objects: &[Object]) -> Result<(), Failure> {
+    stream::iter(objects).map(|object| cloud.delete(&object.handle)).buffer_unordered(AT_ONCE).try_collect().await
 }
 
 /// Removes the store's files `unnamed` (no map names them) once rounds found them so for `GRACE_MS`. Only a round that

@@ -11,6 +11,7 @@ close = Close
 clear-filter = Clear filter
 cancel = Cancel
 done = Done
+stop-first = Stop the trainer first.
 day ={ $day } { $month ->
     [1] Jan
     [2] Feb
@@ -207,7 +208,7 @@ library-add-game = Add a game
 library-resize = Resize the game list
 library-live = Live
 library-waiting = Waiting
-library-update = Update
+library-outdated = May not work
 library-no-trainer = No trainer
 library-engine-count = { $engine } { $count }
 library-menu = List options
@@ -386,8 +387,6 @@ cheats-no-match = No mods match the filter
 cheats-no-pinned = No pinned mods match
 cheats-no-active = No active mods match
 cheats-no-saved = No saved mods match
-cheats-updated = Game updated
-cheats-updated-body = This build is newer than the trainer supports. Mods may not work until the trainer is updated.
 cheats-retired = Retired trainer
 cheats-retired-body = It gets no more updates and may only work with older versions of the game.
 cheats-refused = { $count ->
@@ -540,10 +539,12 @@ trainer-mods = { $count ->
    *[other] { $count } mods
 }
 trainer-from = { $store } trainer
+trainer-from-tip = Made for the { $store } release. Builds differ between stores, so it may not fit yours.
 trainer-version = v{ $version }
 trainer-version-unknown = Version unknown
 trainer-not-installed = Not installed
-trainer-update-pending = Update pending
+trainer-outdated = Trainer may be outdated
+trainer-outdated-body = It does not match your game's build but may still work. Trainer updates come from { $provider }, and Impulse gets them by itself.
 trainer-sessions = { $count ->
     [one] { $count } session
    *[other] { $count } sessions
@@ -1358,6 +1359,26 @@ resources-kilobytes = { $size } KB
 resources-megabytes = { $size } MB
 resources-gigabytes = { $size } GB
 resources-terabytes = { $size } TB
+uninstall-title = Uninstall Impulse
+uninstall-hint = the app and everything it keeps on this PC
+uninstall = Uninstall
+uninstall-body = Impulse closes and removes itself with everything it keeps on this PC. You can't undo this.
+uninstall-data = Your maps, hotkeys, settings, sign-ins and downloads
+uninstall-app = The app
+uninstall-rule = Remove the firewall rule of the remote panel
+uninstall-rule-hint = Windows asks for your permission.
+uninstall-drive = Clear the copy in Google Drive
+uninstall-drive-hint = Sync stops on your other PCs too. What they already have stays there.
+uninstall-stays = Your games, their saves and Wand are not touched.
+uninstall-step-copy = Getting ready...
+uninstall-step-rule = Waiting for Windows...
+uninstall-step-drive = Clearing Google Drive...
+uninstall-denied = Windows does not let Impulse remove its own file. Start Impulse as administrator and try again.
+uninstall-failed = Impulse could not start its removal. Nothing on this PC was removed.
+uninstall-rule-declined = The firewall rule needs your permission. Try again, or untick it to leave it.
+uninstall-rule-failed = The firewall rule could not be removed. Untick it to leave it.
+uninstall-drive-failed = Google Drive was not cleared completely. Try again, or untick it to leave what is still there.
+uninstall-in-use = Something still uses a file of Impulse. Close the games you played with it and press Retry. Cancel leaves the rest where it is.
 
 ## Log
 
@@ -1408,6 +1429,7 @@ update-state-available = version { $version } is available
 update-state-available-unreached = version { $version } is available, but the release feed could not be reached
 update-state-downloading = downloading { $version }...
 update-state-ready = { $version } is ready: restart Impulse to install it
+update-state-permission = { $version } is ready. Press Restart now, and Windows asks for your permission to install it.
 update-check-failed = could not reach the release feed
 update-install-failed = the update could not be installed
 update-check = Check now
@@ -1431,6 +1453,7 @@ update-chip-available = Update { $version }
 update-chip-downloading = Downloading...
 update-ask-title = Restart to update to { $version }?
 update-ask = Otherwise it installs when you quit Impulse.
+update-ask-permission = Only an administrator can change the folder Impulse is in, so Windows asks for your permission. Move Impulse.exe to another folder, and updates install by themselves.
 update-changelog-hint = what changed in every release
 update-open = Open
 

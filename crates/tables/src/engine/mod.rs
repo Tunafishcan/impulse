@@ -295,10 +295,25 @@ fn read<T: DeserializeOwned>(answer: &str) -> Result<T> {
     }
 }
 
+/// How a table handed to CE is named in the temporary folder.
+const STAGED: &str = "impulse-table-";
+
+/// Removes the tables a crash left in the temporary folder.
+pub fn sweep() {
+    let ours = |name: &str| {
+        let number = name.strip_prefix(STAGED).and_then(|rest| rest.strip_suffix(".CT"));
+        number.is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-'))
+    };
+    let staged = |entry: &fs::DirEntry| entry.file_name().to_str().is_some_and(ours);
+    for entry in fs::read_dir(env::temp_dir()).into_iter().flatten().flatten().filter(staged) {
+        let _ = fs::remove_file(entry.path());
+    }
+}
+
 /// In a closed file of its own: CE will not open one another handle may still write.
 fn stage(table: &ForCe) -> Result<Temporary> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let name = format!("impulse-table-{}-{}.CT", process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
+    let name = format!("{STAGED}{}-{}.CT", process::id(), NEXT.fetch_add(1, Ordering::Relaxed));
     let path = env::temp_dir().join(name);
     disk::replace(&path, table.as_str().as_bytes())?;
     Ok(Temporary(path))

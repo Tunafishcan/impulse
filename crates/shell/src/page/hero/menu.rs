@@ -98,7 +98,7 @@ impl Hero {
         let source = source_options(library, game, self.runs.read(cx).holds(&game.id));
         let engine = source.engine;
         let engines = library.engines(cx);
-        let engine_name = engines.list().iter().find(|(on, _)| Some(&on.id) == game.engine.as_ref()).map(|(on, _)| said(cx, &on.name));
+        let engine_name = engines.of(game).map(|engine| said(cx, &engine.name));
         let row = |(at, (entry, caption, icon)): (usize, (Entry, SharedString, &'static str))| {
             let item = Item::new(caption)
                 .icon(icon)

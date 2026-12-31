@@ -8,9 +8,9 @@ use semver::Version;
 use serde::{Deserialize, Serialize};
 
 /// The portable executable, the asset of releases up to 0.9.0. Builds up to 0.8.1 look only for it.
-const ASSET: &str = "Impulse.exe";
+pub(crate) const ASSET: &str = "Impulse.exe";
 /// The executable zipped, a shorter download: preferred when its digest is good.
-const ASSET_ZIP: &str = "Impulse.zip";
+pub(crate) const ASSET_ZIP: &str = "Impulse.zip";
 /// A feed is read for its newest entries and a bounded text of each: the answer is kept on disk and parsed on a thread
 /// that must not stall.
 const MAX_RELEASES: usize = 30;

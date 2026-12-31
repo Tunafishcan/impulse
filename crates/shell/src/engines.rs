@@ -42,6 +42,11 @@ impl Engines {
         self.list.iter().filter(|(_, on)| *on).map(|(engine, _)| engine)
     }
 
+    /// The one `game` uses.
+    pub fn of(&self, game: &Game) -> Option<&Engine> {
+        self.list.iter().map(|(engine, _)| engine).find(|engine| Some(&engine.id) == game.engine.as_ref())
+    }
+
     /// The engines `game` can switch between, and the one in use among them: two or more on, for an installed game.
     pub fn choices(&self, game: &Game) -> Option<(Vec<&Engine>, usize)> {
         let on: Vec<_> = self.enabled().collect();

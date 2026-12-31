@@ -11,6 +11,7 @@ close = ปิด
 clear-filter = ล้างตัวกรอง
 cancel = ยกเลิก
 done = เสร็จสิ้น
+stop-first = หยุดเทรนเนอร์ก่อน
 day = { $day } { $month ->
     [1] ม.ค.
     [2] ก.พ.
@@ -207,7 +208,7 @@ library-add-game = เพิ่มเกม
 library-resize = ปรับขนาดรายการเกม
 library-live = ทำงาน
 library-waiting = กำลังรอ
-library-update = อัปเดต
+library-outdated = อาจใช้ไม่ได้
 library-no-trainer = ไม่มีเทรนเนอร์
 library-engine-count = { $engine } { $count }
 library-menu = ตัวเลือกรายการ
@@ -374,8 +375,6 @@ cheats-no-match = ไม่มีม็อดที่ตรงกับตั�
 cheats-no-pinned = ไม่มีม็อดปักหมุดที่ตรงกัน
 cheats-no-active = ไม่มีม็อดที่เปิดอยู่ตรงกัน
 cheats-no-saved = ไม่มีม็อดที่บันทึกไว้ตรงกัน
-cheats-updated = เกมอัปเดตแล้ว
-cheats-updated-body = บิลด์นี้ใหม่กว่าที่เทรนเนอร์รองรับ ม็อดอาจใช้ไม่ได้จนกว่าจะอัปเดตเทรนเนอร์
 cheats-retired = เทรนเนอร์เลิกอัปเดตแล้ว
 cheats-retired-body = เทรนเนอร์นี้จะไม่ได้รับการอัปเดตอีก และอาจใช้ได้เฉพาะกับเกมเวอร์ชันเก่า
 cheats-refused = { $count } ม็อดไม่ทำงาน: เทรนเนอร์อาจไม่ตรงกับเวอร์ชันเกมนี้
@@ -516,10 +515,12 @@ hotkeys-bind-hint-value = Esc ยกเลิก · Del ถอดปุ่ม
 trainer-none = ไม่มีเทรนเนอร์
 trainer-mods = { $count } ม็อด
 trainer-from = เทรนเนอร์ { $store }
+trainer-from-tip = ทำมาสำหรับฉบับ { $store } บิลด์ต่างกันในแต่ละร้าน จึงอาจใช้ไม่ได้
 trainer-version = v{ $version }
 trainer-version-unknown = ไม่ทราบเวอร์ชัน
 trainer-not-installed = ยังไม่ได้ติดตั้ง
-trainer-update-pending = รออัปเดต
+trainer-outdated = เทรนเนอร์อาจล้าสมัย
+trainer-outdated-body = ไม่ตรงกับบิลด์เกมของคุณ แต่อาจยังใช้ได้ อัปเดตเทรนเนอร์มาจาก { $provider } และ Impulse จะดึงมาให้เอง
 trainer-sessions = { $count ->
     [one] { $count } เซสชัน
    *[other] { $count } เซสชัน
@@ -1317,6 +1318,26 @@ resources-kilobytes = { $size } KB
 resources-megabytes = { $size } MB
 resources-gigabytes = { $size } GB
 resources-terabytes = { $size } TB
+uninstall-title = ถอนการติดตั้ง Impulse
+uninstall-hint = แอปและทุกอย่างที่แอปเก็บไว้บนพีซีเครื่องนี้
+uninstall = ถอนการติดตั้ง
+uninstall-body = Impulse จะปิดและลบตัวเองพร้อมทุกอย่างที่เก็บไว้บนพีซีเครื่องนี้ การดำเนินการนี้ย้อนกลับไม่ได้
+uninstall-data = แผนที่ ปุ่มลัด การตั้งค่า การลงชื่อเข้าใช้ และไฟล์ดาวน์โหลดของคุณ
+uninstall-app = ตัวแอป
+uninstall-rule = ลบกฎไฟร์วอลล์ของแผงรีโมต
+uninstall-rule-hint = Windows จะขออนุญาตจากคุณ
+uninstall-drive = ล้างสำเนาใน Google Drive
+uninstall-drive-hint = การซิงค์จะหยุดบนพีซีเครื่องอื่นของคุณด้วย ข้อมูลที่มีอยู่แล้วในเครื่องเหล่านั้นจะยังอยู่
+uninstall-stays = เกมของคุณ เซฟเกม และ Wand จะไม่ถูกแตะต้อง
+uninstall-step-copy = กำลังเตรียม...
+uninstall-step-rule = กำลังรอ Windows...
+uninstall-step-drive = กำลังล้าง Google Drive...
+uninstall-denied = Windows ไม่ยอมให้ Impulse ลบไฟล์ของตัวเอง เปิด Impulse ด้วยสิทธิ์ผู้ดูแลระบบแล้วลองอีกครั้ง
+uninstall-failed = Impulse เริ่มการถอนการติดตั้งไม่สำเร็จ ไม่มีอะไรถูกลบจากพีซีเครื่องนี้
+uninstall-rule-declined = กฎไฟร์วอลล์ต้องได้รับอนุญาตจากคุณ ลองอีกครั้ง หรือเอาเครื่องหมายออกเพื่อคงกฎไว้
+uninstall-rule-failed = ลบกฎไฟร์วอลล์ไม่สำเร็จ เอาเครื่องหมายออกเพื่อคงกฎไว้
+uninstall-drive-failed = ล้าง Google Drive ได้ไม่หมด ลองอีกครั้ง หรือเอาเครื่องหมายออกเพื่อปล่อยส่วนที่เหลือไว้
+uninstall-in-use = ยังมีบางอย่างใช้ไฟล์ของ Impulse อยู่ ปิดเกมที่คุณเล่นกับ Impulse แล้วกดลองใหม่ หากกดยกเลิก ส่วนที่เหลือจะยังอยู่ที่เดิม
 
 ## Log
 
@@ -1367,6 +1388,7 @@ update-state-available = มีเวอร์ชัน { $version }
 update-state-available-unreached = มีเวอร์ชัน { $version } แล้ว แต่เชื่อมต่อฟีดรุ่นไม่ได้
 update-state-downloading = กำลังดาวน์โหลด { $version }...
 update-state-ready = { $version } พร้อมแล้ว: รีสตาร์ท Impulse เพื่อติดตั้ง
+update-state-permission = { $version } พร้อมแล้ว กดรีสตาร์ทเลย แล้ว Windows จะขออนุญาตติดตั้ง
 update-check-failed = เชื่อมต่อฟีดรุ่นไม่ได้
 update-install-failed = ติดตั้งอัปเดตไม่ได้
 update-check = ตรวจสอบตอนนี้
@@ -1390,6 +1412,7 @@ update-chip-available = อัปเดต { $version }
 update-chip-downloading = กำลังดาวน์โหลด...
 update-ask-title = รีสตาร์ทเพื่ออัปเดตเป็น { $version } ไหม?
 update-ask = ไม่เช่นนั้นอัปเดตจะติดตั้งเมื่อคุณออกจาก Impulse
+update-ask-permission = เฉพาะผู้ดูแลระบบเท่านั้นที่เปลี่ยนโฟลเดอร์ของ Impulse ได้ Windows จึงจะขออนุญาตจากคุณ ย้าย Impulse.exe ไปโฟลเดอร์อื่น แล้วอัปเดตจะติดตั้งเอง
 update-changelog-hint = สิ่งที่เปลี่ยนในแต่ละรุ่น
 update-open = เปิด
 

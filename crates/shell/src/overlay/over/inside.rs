@@ -71,8 +71,17 @@ pub(in crate::overlay) fn mirror(window: &gpui_kit::Window, mut send: Box<dyn Fn
     );
 }
 
+/// Under Wine the window is clear, not cloaked, and a window manager may raise it over the game or give it the focus as it
+/// turns fullscreen: the clicks and the focus stay the game's.
+fn passive(hwnd: HWND, on: bool) {
+    if client::wine() {
+        place::passive(hwnd, on);
+    }
+}
+
 pub(super) async fn enter(layer: &WeakEntity<Layer>, hwnd: HWND, game: HWND, size: (u32, u32), cx: &mut AsyncWindowContext) -> Result<()> {
     place::cloak(hwnd, true);
+    passive(hwnd, true);
     // Impulse's window is the HUD now, and its preview would show it.
     foreground::icon_in_previews(hwnd, true);
     // A hidden or minimized window neither draws nor turns fullscreen; it is put back on the way out.
@@ -133,6 +142,7 @@ pub(in crate::overlay) async fn leave(
     // A capture or a question made inside ends here, as with any window going inactive.
     cx.update(|window, cx| window.hold_active(false, cx))?;
     fullscreen(false, cx).await?;
+    passive(hwnd, false);
     foreground::icon_in_previews(hwnd, false);
     if away.is_some() {
         place::behind(hwnd, Some(game));

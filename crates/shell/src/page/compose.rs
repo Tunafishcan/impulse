@@ -38,6 +38,7 @@ use crate::{
     systray::TrayIcon,
     trainer::{ReleaseReset, SessionLost},
     ui::{Run, key, redraw_on, say, text::t},
+    uninstall::{self, AskUninstall},
     update::UpdatePanel,
 };
 
@@ -224,6 +225,11 @@ fn settings_view(owners: &Owners, sign_in: Run, window: &mut Window, cx: &mut Co
     let resources = cx.new(|cx| ResourcesView::new(resources.clone(), hotkeys.clone(), sync.clone(), scroll.clone(), cx));
     // Its row that names the sync leads to the sync's tab.
     cx.subscribe_in(&resources, window, |page, _, _: &OpenSync, window, cx| page.open_at(SettingsLink::SYNC, window, cx)).detach();
+    cx.subscribe_in(&resources, window, |page, _, _: &AskUninstall, window, cx| {
+        let Owners { runs, sync, updates, paths, .. } = &page.owners;
+        uninstall::open(runs.clone(), sync.clone(), updates.clone(), paths.root().to_owned(), window, cx);
+    })
+    .detach();
     let tabs = Tabs {
         scroll: scroll.clone(),
         overlay: TabView::new(

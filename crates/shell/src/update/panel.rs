@@ -48,7 +48,7 @@ impl Render for UpdatePanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let updates = self.updates.read(cx);
         let (status, current, can_restart) = (updates.status(), updates.version().clone(), updates.can_restart(cx));
-        let unreached = updates.unreached();
+        let (unreached, permission) = (updates.unreached(), updates.asks_permission());
         let prefs = self.settings.read(cx).prefs();
         let (channel, auto) = (prefs.update_channel, !prefs.no_update_check);
         let tk = tokens(cx);
@@ -62,7 +62,7 @@ impl Render for UpdatePanel {
             .on_press(cx.listener(|view, _, _, cx| view.updates.update(cx, |updates, cx| updates.restart(cx))));
         let ready = matches!(status, Status::Ready(_));
         let buttons = h_flex().gap(tk.u(2.)).when(ready && can_restart, |buttons| buttons.child(restart)).child(check);
-        let state = state_text(&status, &current, unreached, cx);
+        let state = state_text(&status, &current, unreached, permission, cx);
         let version = stacked_row(cx, Icon::Download, ready, t(cx, key::UPDATE_TITLE), state, buttons);
         let (name, about) = CHANGELOG.texts(cx);
         let changelog = anchor(CHANGELOG.anchor(), tab_row(cx, Icon::Info, false, name, about).child(changelog));
@@ -98,7 +98,7 @@ impl Render for UpdatePanel {
 }
 
 /// `unreached`: an offer known from before is shown with the feed's failure, as it is not fetched meanwhile.
-fn state_text(status: &Status, current: &Version, unreached: bool, cx: &App) -> SharedString {
+fn state_text(status: &Status, current: &Version, unreached: bool, permission: bool, cx: &App) -> SharedString {
     let with = |key, version: &Version| tf(cx, key, &[("version", Arg::Str(&version.to_string()))]);
     match status {
         Status::Available(version) if unreached => with(key::UPDATE_STATE_AVAILABLE_UNREACHED, version),
@@ -107,6 +107,7 @@ fn state_text(status: &Status, current: &Version, unreached: bool, cx: &App) -> 
         Status::Checking => t(cx, key::UPDATE_STATE_CHECKING),
         Status::Available(version) => with(key::UPDATE_STATE_AVAILABLE, version),
         Status::Downloading(version) => with(key::UPDATE_STATE_DOWNLOADING, version),
+        Status::Ready(version) if permission => with(key::UPDATE_STATE_PERMISSION, version),
         Status::Ready(version) => with(key::UPDATE_STATE_READY, version),
         Status::CheckFailed => t(cx, key::UPDATE_CHECK_FAILED),
         Status::InstallFailed(_) => t(cx, key::UPDATE_INSTALL_FAILED),

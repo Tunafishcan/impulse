@@ -154,6 +154,18 @@ pub async fn cycle(
     Ok(report)
 }
 
+/// Empties the store. What another PC writes meanwhile is looked for again, a few times.
+pub async fn wipe(cloud: &dyn Cloud) -> Result<(), Failure> {
+    for _ in 0..3 {
+        let objects = cloud.list().await?;
+        if objects.is_empty() {
+            break;
+        }
+        files::drop_all(cloud, &objects).await?;
+    }
+    Ok(())
+}
+
 async fn list(cloud: &dyn Cloud, stored: &mut Held) -> Result<Listed, Failure> {
     let mut listed = Listed::default();
     for object in cloud.list().await? {

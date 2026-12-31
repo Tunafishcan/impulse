@@ -54,8 +54,7 @@ impl Drop for Com {
 
 pub(super) fn read(program: &str, address: SocketAddr) -> Result<Policy> {
     let _com = Com::start()?;
-    // SAFETY: COM is started on this thread for the policy's whole life.
-    let policy: INetFwPolicy2 = unsafe { CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER) }.context("open the policy")?;
+    let policy = open()?;
     // SAFETY: a property read on a live policy.
     let mut current = unsafe { policy.CurrentProfileTypes() }.context("read the profiles")?;
     if let SocketAddr::V4(at) = address
@@ -65,25 +64,51 @@ pub(super) fn read(program: &str, address: SocketAddr) -> Result<Policy> {
     }
     let active = [DOMAIN, PRIVATE, PUBLIC].into_iter().filter(|kind| current & kind != 0).map(|kind| profile(&policy, kind));
     let active = active.collect::<Result<_>>()?;
+    let mut rules = Vec::new();
+    each_rule(&policy, |rule| rules.extend(covering(rule, program, address)))?;
+    Ok(Policy { active, rules })
+}
+
+/// Whether an inbound rule names `program`.
+pub(super) fn names(program: &str) -> Result<bool> {
+    let _com = Com::start()?;
+    let mut found = false;
+    each_rule(&open()?, |rule| {
+        // SAFETY: property reads on a live rule.
+        let read = || unsafe {
+            windows::core::Result::Ok(
+                rule.Direction()? == NET_FW_RULE_DIR_IN && expand(&rule.ApplicationName()?.to_string()).eq_ignore_ascii_case(program),
+            )
+        };
+        found |= read().unwrap_or(false);
+    })?;
+    Ok(found)
+}
+
+/// The policy, on a thread where `Com` lives.
+fn open() -> Result<INetFwPolicy2> {
+    // SAFETY: the caller has COM started on this thread for the policy's whole life.
+    unsafe { CoCreateInstance(&NetFwPolicy2, None, CLSCTX_INPROC_SERVER) }.context("open the policy")
+}
+
+fn each_rule(policy: &INetFwPolicy2, mut each: impl FnMut(&INetFwRule)) -> Result<()> {
     // SAFETY: the collection's enumerator, of a live policy.
     let items: IEnumVARIANT =
         unsafe { policy.Rules().and_then(|rules| rules._NewEnum()) }.and_then(|items| items.cast()).context("list the rules")?;
     let mut batch: [VARIANT; BATCH] = std::array::from_fn(|_| VARIANT::default());
-    let mut rules = Vec::new();
     loop {
         let mut fetched = 0;
         // SAFETY: `batch` holds empty VARIANTs, each one fetched is cleared before the next call.
         let more = unsafe { items.Next(&mut batch, &mut fetched) } == S_OK;
         for slot in &mut batch[..fetched as usize] {
-            rules.extend(rule_of(slot).and_then(|rule| covering(&rule, program, address)));
+            rule_of(slot).iter().for_each(&mut each);
             // SAFETY: the slot holds what `Next` put there, released once.
             unsafe { VariantClear(slot) }.ok();
         }
         if !more {
-            break;
+            return Ok(());
         }
     }
-    Ok(Policy { active, rules })
 }
 
 fn profile(policy: &INetFwPolicy2, kind: i32) -> Result<Profile> {

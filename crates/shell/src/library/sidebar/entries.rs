@@ -130,7 +130,7 @@ impl Sidebar {
         let words = Words {
             live: t(cx, key::LIBRARY_LIVE),
             waiting: t(cx, key::LIBRARY_WAITING),
-            update: t(cx, key::LIBRARY_UPDATE),
+            outdated: t(cx, key::LIBRARY_OUTDATED),
             no_trainer: t(cx, key::LIBRARY_NO_TRAINER),
         };
         let look = Look { engines: &engines, words: &words, alone_marked: library.no_catalog() };

@@ -93,6 +93,8 @@ entries! {
     tables: "tables",
     locales: "locales",
     update: "update.json",
+    // A release that waits for Windows' permission (`updater::keep`).
+    updates: "updates",
     window: "window.json",
 }
 

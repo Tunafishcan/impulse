@@ -3,7 +3,7 @@
 use gpui_kit::{Context, Task};
 use model::{Consent, Failure};
 
-use super::{Rounds, Syncer};
+use super::{EDITED, Rounds, Syncer};
 
 impl Syncer {
     /// SIGN IN WITH GOOGLE: the browser opens on the consent page, and the wait is the tab's.
@@ -69,5 +69,34 @@ impl Syncer {
         let account = self.account.clone();
         cx.spawn(async move |_, _| account.sign_out().await).detach();
         cx.notify();
+    }
+
+    /// Empties the store once the round that runs has ended, then ends the sign-in on every PC: one still signed in
+    /// would write its own back.
+    pub fn wipe(&mut self, cx: &mut Context<Self>) -> Task<Result<(), Failure>> {
+        self.wiping = true;
+        let (round, store, account) = (self.rounds.round.take(), self.store.clone(), self.account.clone());
+        cx.spawn(async move |sync, cx| {
+            if let Some(round) = round {
+                round.await;
+            }
+            let wiped = client::sync::wipe(&*store).await;
+            if wiped.is_ok() {
+                account.sign_out().await;
+            }
+            sync.update(cx, |sync, cx| {
+                sync.wiping = false;
+                match wiped.is_ok() {
+                    true => {
+                        sync.retire();
+                        sync.email = None;
+                    }
+                    false => sync.arm(EDITED, cx),
+                }
+                cx.notify();
+            })
+            .ok();
+            wiped
+        })
     }
 }

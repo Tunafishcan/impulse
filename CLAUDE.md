@@ -37,7 +37,7 @@ Native Rust + GPUI client for the user's own Wand (WeMod) account and install. W
 - `i18n` - the languages we ship (`locales/`, the one dictionary: app, `wand-*`, `panel-*`), the catalogs over English and the validator.
 - `keyhook`, `foreground`, `tray`, `video`, `sound`, `capture`, `firewall`, `hidden` - Win32 and media leaves: key hooks, the window in front and our own from the tray and back, the tray icon, clips on the GPU, cue sounds, a frame of a window, whether Windows Firewall lets a phone in, a program on a desktop no one sees.
 - `logo` - the brand's mark: the executable's icon file and its vector copy in `crates/app/assets` (`checks` keeps them made), the icons drawn in the accent.
-- `updater` - self-update: the release feed, the download checked against its digest, the swap of the running executable, `CHANGELOG.md`'s sections.
+- `updater` - self-update: the release feed, the download checked against its digest, the swap of the running executable, its removal from the PC, `CHANGELOG.md`'s sections.
 - `journal`, `disk`, `fetch`, `pe` - the log, atomic file writes and typed JSON files (and the DPAPI seal), public CDN GETs, PE headers.
 - `drive` - the user's Google Drive app folder as a `model::Cloud`, and the sign-in to it.
 - `checks` - tests holding the crate graph, file sizes, the texts (no literal caption, every id in English, every translation through `i18n`'s validator) and the rule files' globs; they cover `web/panel` and `android` too, and make the Android app's `strings.xml` and the icon files.

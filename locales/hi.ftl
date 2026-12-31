@@ -11,6 +11,7 @@ close = बंद करें
 clear-filter = फ़िल्टर साफ़ करें
 cancel = रद्द करें
 done = हो गया
+stop-first = पहले ट्रेनर रोकें।
 day = { $day } { $month ->
     [1] जन
     [2] फ़र
@@ -207,7 +208,7 @@ library-add-game = गेम जोड़ें
 library-resize = गेम सूची का आकार बदलें
 library-live = लाइव
 library-waiting = प्रतीक्षा में
-library-update = अपडेट
+library-outdated = शायद न चले
 library-no-trainer = कोई ट्रेनर नहीं
 library-engine-count = { $engine } { $count }
 library-menu = सूची विकल्प
@@ -386,8 +387,6 @@ cheats-no-match = फ़िल्टर से कोई मॉड मेल न
 cheats-no-pinned = कोई पिन किया हुआ मॉड मेल नहीं खाता
 cheats-no-active = कोई चालू मॉड मेल नहीं खाता
 cheats-no-saved = कोई सेव किया हुआ मॉड मेल नहीं खाता
-cheats-updated = गेम अपडेट हुआ
-cheats-updated-body = यह बिल्ड ट्रेनर के सपोर्ट वाले वर्शन से नया है। ट्रेनर अपडेट होने तक हो सकता है मॉड काम न करें।
 cheats-retired = अपडेट बंद ट्रेनर
 cheats-retired-body = इसे अब अपडेट नहीं मिलते और हो सकता है यह गेम के केवल पुराने वर्शन पर चले।
 cheats-refused = { $count ->
@@ -540,10 +539,12 @@ trainer-mods = { $count ->
    *[other] { $count } मॉड
 }
 trainer-from = { $store } ट्रेनर
+trainer-from-tip = { $store } रिलीज़ के लिए बना है। अलग-अलग स्टोर के बिल्ड अलग होते हैं, इसलिए हो सकता है यह आपके गेम पर न चले।
 trainer-version = v{ $version }
 trainer-version-unknown = वर्शन अज्ञात
 trainer-not-installed = इंस्टॉल नहीं है
-trainer-update-pending = अपडेट बाकी है
+trainer-outdated = ट्रेनर शायद पुराना है
+trainer-outdated-body = यह आपके गेम के बिल्ड से मेल नहीं खाता, फिर भी काम कर सकता है। ट्रेनर के अपडेट { $provider } से आते हैं और Impulse उन्हें अपने आप ले लेता है।
 trainer-sessions = { $count ->
     [one] { $count } सेशन
    *[other] { $count } सेशन
@@ -1359,6 +1360,26 @@ resources-kilobytes = { $size } KB
 resources-megabytes = { $size } MB
 resources-gigabytes = { $size } GB
 resources-terabytes = { $size } TB
+uninstall-title = Impulse अनइंस्टॉल करें
+uninstall-hint = ऐप और इस PC पर इसका रखा हुआ सब कुछ
+uninstall = अनइंस्टॉल करें
+uninstall-body = Impulse बंद होकर खुद को और इस PC पर रखा अपना सब कुछ हटा देगा। इसे वापस नहीं लाया जा सकता।
+uninstall-data = आपके मैप, हॉटकी, सेटिंग, साइन-इन और डाउनलोड
+uninstall-app = ऐप
+uninstall-rule = रिमोट पैनल का फ़ायरवॉल नियम हटाएं
+uninstall-rule-hint = Windows आपसे अनुमति मांगेगा।
+uninstall-drive = Google Drive की कॉपी मिटाएं
+uninstall-drive-hint = आपके दूसरे PC पर भी सिंक रुक जाएगा। जो उनमें पहले से है, वह वहीं रहेगा।
+uninstall-stays = आपके गेम, उनके सेव और Wand को छुआ नहीं जाएगा।
+uninstall-step-copy = तैयारी हो रही है...
+uninstall-step-rule = Windows का इंतज़ार है...
+uninstall-step-drive = Google Drive खाली हो रहा है...
+uninstall-denied = Windows, Impulse को उसकी अपनी फ़ाइल हटाने नहीं दे रहा। Impulse को एडमिनिस्ट्रेटर के रूप में शुरू करें और फिर कोशिश करें।
+uninstall-failed = Impulse अनइंस्टॉल शुरू नहीं कर सका। इस PC से कुछ नहीं हटाया गया।
+uninstall-rule-declined = फ़ायरवॉल नियम के लिए आपकी अनुमति चाहिए। फिर कोशिश करें, या इसे रहने देने के लिए टिक हटाएं।
+uninstall-rule-failed = फ़ायरवॉल नियम हटाया नहीं जा सका। इसे रहने देने के लिए टिक हटाएं।
+uninstall-drive-failed = Google Drive पूरी तरह खाली नहीं हुआ। फिर कोशिश करें, या जो बचा है उसे रहने देने के लिए टिक हटाएं।
+uninstall-in-use = Impulse की कोई फ़ाइल अभी भी इस्तेमाल में है। इसके साथ खेले गए गेम बंद करें और फिर से कोशिश वाला बटन दबाएं। रद्द करने पर बाकी सब वहीं रहेगा।
 
 ## Log
 
@@ -1409,6 +1430,7 @@ update-state-available = वर्शन { $version } उपलब्ध है
 update-state-available-unreached = वर्शन { $version } उपलब्ध है, लेकिन रिलीज़ फ़ीड तक नहीं पहुँच सका
 update-state-downloading = { $version } डाउनलोड हो रहा है...
 update-state-ready = { $version } तैयार है: इंस्टॉल करने के लिए Impulse फिर से शुरू करें
+update-state-permission = { $version } तैयार है। "अभी रीस्टार्ट करें" दबाएं, फिर Windows इसे इंस्टॉल करने की अनुमति मांगेगा।
 update-check-failed = रिलीज़ फ़ीड तक नहीं पहुँच सका
 update-install-failed = अपडेट इंस्टॉल नहीं हो सका
 update-check = अभी जाँचें
@@ -1432,6 +1454,7 @@ update-chip-available = अपडेट { $version }
 update-chip-downloading = डाउनलोड हो रहा है...
 update-ask-title = { $version } पर अपडेट करने के लिए रीस्टार्ट करें?
 update-ask = वरना Impulse बंद करने पर यह इंस्टॉल होगा।
+update-ask-permission = Impulse जिस फ़ोल्डर में है उसे केवल एडमिनिस्ट्रेटर बदल सकता है, इसलिए Windows आपसे अनुमति मांगेगा। Impulse.exe को किसी दूसरे फ़ोल्डर में ले जाएं, तो अपडेट अपने आप इंस्टॉल होंगे।
 update-changelog-hint = हर रिलीज़ में क्या बदला
 update-open = खोलें
 

@@ -33,6 +33,7 @@ use super::{
 use crate::{
     library::catalog_failed,
     run::{ended_callout, run_note},
+    trainer::outdated,
     ui::{
         assets::Icon,
         input::clear_filter,
@@ -99,7 +100,7 @@ impl CheatList {
         };
         [
             self.table_header(game, sheet, cx).map(IntoElement::into_any_element),
-            support_callout(game, cx).map(IntoElement::into_any_element),
+            self.support_callout(game, cx).map(IntoElement::into_any_element),
             self.refusals_callout(game, cx).map(IntoElement::into_any_element),
             idle,
             printed.notes.as_ref().map(|notes| self.notes(notes, sheet, cx).into_any_element()),
@@ -257,6 +258,17 @@ impl CheatList {
         Some(callout(Role::Warning, title).description(t(cx, key::CHEATS_REFUSED_BODY)).glyph(Icon::Warn.path()).action(show))
     }
 
+    fn support_callout(&self, game: &Game, cx: &App) -> Option<impl IntoElement> {
+        let (title, body) = if game.retired() {
+            (key::CHEATS_RETIRED, t(cx, key::CHEATS_RETIRED_BODY))
+        } else if game.update_pending() {
+            (key::TRAINER_OUTDATED, outdated(self.trainers.read(cx), game, cx))
+        } else {
+            return None;
+        };
+        Some(callout(Role::Warning, t(cx, title)).description(body).glyph(Icon::Warn.path()))
+    }
+
     pub(super) fn toggle_fold(&mut self, section: &str, cx: &mut Context<Self>) {
         self.to_trainer(cx, |trainers, game, cx| trainers.toggle_fold(game, section, cx));
     }
@@ -268,15 +280,4 @@ fn shown_text(shown: usize, total: usize, cx: &Context<CheatList>) -> SharedStri
     }
     let padded = format!("{shown:02}");
     tf(cx, key::CHEATS_SHOWN, &[("shown", Arg::Str(&padded)), ("count", Arg::Num(shown as f64))])
-}
-
-fn support_callout(game: &Game, cx: &Context<CheatList>) -> Option<impl IntoElement> {
-    let (title, body) = if game.retired() {
-        (key::CHEATS_RETIRED, key::CHEATS_RETIRED_BODY)
-    } else if game.update_pending() {
-        (key::CHEATS_UPDATED, key::CHEATS_UPDATED_BODY)
-    } else {
-        return None;
-    };
-    Some(callout(Role::Warning, t(cx, title)).description(t(cx, body)).glyph(Icon::Warn.path()))
 }

@@ -36,7 +36,7 @@ pub struct Engine {
 pub struct Words {
     pub live: SharedString,
     pub waiting: SharedString,
-    pub update: SharedString,
+    pub outdated: SharedString,
     pub no_trainer: SharedString,
 }
 
@@ -70,7 +70,7 @@ pub fn marks(game: &Game, run: Run, look: &Look, count: impl Fn(&str, usize) -> 
         Run::Idle => {}
     }
     if game.update_pending() {
-        marks.push(mark(&words.update, Role::Warning, false));
+        marks.push(mark(&words.outdated, Role::Warning, false));
     }
     let in_use = |engine: &&Engine| Some(&engine.id) == game.engine.as_ref();
     let shown = look.engines.len() > 1 || look.alone_marked;

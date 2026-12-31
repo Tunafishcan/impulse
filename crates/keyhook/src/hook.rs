@@ -23,8 +23,8 @@ use windows_sys::Win32::{
         Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CAPITAL},
         WindowsAndMessaging::{
             CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION, HHOOK, HOOKPROC, KBDLLHOOKSTRUCT, MSG,
-            MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL,
-            WH_MOUSE_LL, WINDOWS_HOOK_ID, WM_KEYDOWN, WM_MOUSEMOVE, WM_QUIT, WM_SYSKEYDOWN, WM_USER,
+            MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW, UnhookWindowsHookEx,
+            WH_KEYBOARD_LL, WH_MOUSE_LL, WINDOWS_HOOK_ID, WM_KEYDOWN, WM_MOUSEMOVE, WM_QUIT, WM_SYSKEYDOWN, WM_USER,
         },
     },
 };
@@ -39,6 +39,9 @@ use crate::{
 const SET_MOUSE: u32 = WM_USER + 1;
 // The hook's first late key, its lag in wParam: logged from the loop, never inside the hook.
 const LATE: u32 = WM_USER + 2;
+/// How often the thread asks for a message under Wine, in milliseconds: there one that asked for none in 5 s and is busy with a
+/// key counts as hung, and the keys pressed at once with that one (a controller's button, a macro) pass its hook by.
+const BEAT: u32 = 3000;
 
 thread_local! {
     static KEYS: RefCell<Option<Keys>> = const { RefCell::new(None) };
@@ -74,8 +77,8 @@ impl Hook {
     /// The keys down as it starts come first (`held`), then only at their release. Returning true on a down hides
     /// that key, its repeats and its release from every other app. It must return at once (Windows times it out):
     /// forward to a channel. With `mouse`, the buttons and wheel notches come too, in `mouse`'s codes; see
-    /// `set_mouse`.
-    pub fn start(mouse: bool, handler: impl FnMut(Stroke) -> bool + Send + 'static) -> io::Result<Self> {
+    /// `set_mouse`. `wine`: this process runs under it.
+    pub fn start(mouse: bool, wine: bool, handler: impl FnMut(Stroke) -> bool + Send + 'static) -> io::Result<Self> {
         let (ready, started) = mpsc::sync_channel(1);
         thread::Builder::new().name("keyhook".into()).spawn(move || {
             KEYS.set(Some(Keys::new(handler)));
@@ -89,6 +92,10 @@ impl Hook {
             };
             // SAFETY: a plain query of this thread's id.
             let _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+            if wine {
+                // SAFETY: a timer of this thread's own, gone with it.
+                unsafe { SetTimer(ptr::null_mut(), 0, BEAT, None) };
+            }
             hooks.run();
             let lag = LAG.get();
             log::log!(if lag.any_late() { log::Level::Warn } else { log::Level::Debug }, "keyhook: {lag}");
@@ -276,18 +283,20 @@ mod tests {
 
     #[test]
     fn a_dropped_hook_ends_its_thread() {
-        // The thread owns the handler, so its end closes the channel.
-        let (held, ended) = mpsc::channel::<()>();
-        let hook = Hook::start(false, move |_| {
-            let _held = &held;
-            false
-        })
-        .unwrap();
-        for on in [true, true, false, false] {
-            hook.set_mouse(on).unwrap();
+        for wine in [false, true] {
+            // The thread owns the handler, so its end closes the channel.
+            let (held, ended) = mpsc::channel::<()>();
+            let hook = Hook::start(false, wine, move |_| {
+                let _held = &held;
+                false
+            })
+            .unwrap();
+            for on in [true, true, false, false] {
+                hook.set_mouse(on).unwrap();
+            }
+            drop(hook);
+            assert_eq!(ended.recv_timeout(Duration::from_secs(5)), Err(mpsc::RecvTimeoutError::Disconnected));
         }
-        drop(hook);
-        assert_eq!(ended.recv_timeout(Duration::from_secs(5)), Err(mpsc::RecvTimeoutError::Disconnected));
     }
 
     /// Injects F24 and a wheel notch up; the hook hides the press and the notch, and the lone F24 release
@@ -301,7 +310,7 @@ mod tests {
 
         const OURS: [u8; 2] = [VK_F24 as u8, 0x0A];
         let (tx, seen) = mpsc::channel();
-        let hook = Hook::start(true, move |Stroke { vk, down, .. }| {
+        let hook = Hook::start(true, false, move |Stroke { vk, down, .. }| {
             let ours = OURS.contains(&vk);
             if ours {
                 let _ = tx.send((vk, down));

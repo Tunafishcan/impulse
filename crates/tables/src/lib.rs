@@ -12,6 +12,7 @@ mod texts;
 
 use std::path::PathBuf;
 
+pub use engine::sweep;
 pub use source::Tables;
 
 fn source() -> model::SourceId {

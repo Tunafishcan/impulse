@@ -228,7 +228,7 @@ impl Input {
         let _ = configs.send(config);
         let mut judge = Judge::new(self.shared.clone(), received, self.typing.clone());
         let task = cx.spawn(async move |input, cx| {
-            let hook = unblock(move || Hook::start(mouse, move |stroke| judge.stroke(stroke))).await;
+            let hook = unblock(move || Hook::start(mouse, client::wine(), move |stroke| judge.stroke(stroke))).await;
             let _ = input.update(cx, |input, _| input.started(hook, mouse));
         });
         self.starting = Some(Starting { mouse, configs, _task: task });

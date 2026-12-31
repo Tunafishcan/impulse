@@ -103,6 +103,8 @@ pub struct Syncer {
     media_seen: bool,
     /// Counts connects and disconnects: a round of an earlier one is dropped.
     era: u64,
+    /// The store is being emptied: no round starts.
+    wiping: bool,
     /// This sign-in's rounds; a connect or a disconnect starts them over.
     rounds: Rounds,
     _consent: Task<()>,
@@ -146,6 +148,7 @@ impl Syncer {
             refused: None,
             media_seen,
             era: 0,
+            wiping: false,
             rounds: Rounds::default(),
             _consent: Task::ready(()),
         };

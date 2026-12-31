@@ -11,6 +11,7 @@ close = Закрыть
 clear-filter = Очистить фильтр
 cancel = Отмена
 done = Готово
+stop-first = Сначала остановите трейнер.
 day = { $day } { $month ->
     [1] янв
     [2] фев
@@ -222,7 +223,7 @@ library-add-game = Добавить игру
 library-resize = Изменить ширину списка игр
 library-live = В игре
 library-waiting = Ожидание
-library-update = Обновление
+library-outdated = Может не работать
 library-no-trainer = Нет трейнера
 library-engine-count = { $engine } { $count }
 library-menu = Параметры списка
@@ -415,8 +416,6 @@ cheats-no-match = Моды не найдены
 cheats-no-pinned = Нет подходящих закреплённых модов
 cheats-no-active = Нет подходящих активных модов
 cheats-no-saved = Нет подходящих сохранённых модов
-cheats-updated = Игра обновлена
-cheats-updated-body = Трейнер пока не поддерживает эту версию игры. Некоторые моды могут не работать до обновления трейнера.
 cheats-retired = Трейнер снят с поддержки
 cheats-retired-body = Он больше не обновляется и может работать только со старыми версиями игры.
 cheats-refused = { $count ->
@@ -592,10 +591,12 @@ trainer-mods = { $count ->
    *[other] { $count } мода
 }
 trainer-from = Трейнер { $store }
+trainer-from-tip = Сделан для версии из { $store }. Версии в разных магазинах отличаются, поэтому он может не подойти.
 trainer-version = v{ $version }
 trainer-version-unknown = Версия неизвестна
 trainer-not-installed = Не установлена
-trainer-update-pending = Нужно обновление
+trainer-outdated = Трейнер мог устареть
+trainer-outdated-body = Он не совпадает с версией вашей игры, но может работать. Обновления трейнеров выпускает { $provider }, а Impulse загружает их сам.
 trainer-sessions = { $count ->
     [one] { $count } сессия
     [few] { $count } сессии
@@ -1426,6 +1427,26 @@ resources-kilobytes = { $size } КБ
 resources-megabytes = { $size } МБ
 resources-gigabytes = { $size } ГБ
 resources-terabytes = { $size } ТБ
+uninstall-title = Удалить Impulse
+uninstall-hint = приложение и всё, что оно хранит на этом ПК
+uninstall = Удалить
+uninstall-body = Impulse закроется и удалит себя вместе со всем, что хранит на этом ПК. Отменить это нельзя.
+uninstall-data = Ваши карты, хоткеи, настройки, входы в аккаунты и загрузки
+uninstall-app = Приложение
+uninstall-rule = Удалить правило брандмауэра для пульта управления
+uninstall-rule-hint = Windows спросит разрешения.
+uninstall-drive = Стереть копию в Google Drive
+uninstall-drive-hint = Синхронизация остановится и на других ваших ПК. То, что там уже есть, останется.
+uninstall-stays = Ваши игры, их сохранения и Wand останутся нетронутыми.
+uninstall-step-copy = Подготовка...
+uninstall-step-rule = Ожидание ответа Windows...
+uninstall-step-drive = Очистка Google Drive...
+uninstall-denied = Windows не даёт Impulse удалить собственный файл. Запустите Impulse от имени администратора и попробуйте снова.
+uninstall-failed = Не удалось начать удаление Impulse. На этом ПК ничего не удалено.
+uninstall-rule-declined = Для правила брандмауэра нужно ваше разрешение. Попробуйте снова или снимите галочку, чтобы его оставить.
+uninstall-rule-failed = Не удалось удалить правило брандмауэра. Снимите галочку, чтобы его оставить.
+uninstall-drive-failed = Google Drive очищен не полностью. Попробуйте снова или снимите галочку, чтобы оставить то, что там ещё есть.
+uninstall-in-use = Файл Impulse ещё чем-то занят. Закройте игры, в которые вы с ним играли, и нажмите «Повторить». «Отмена» оставит остальное на месте.
 
 ## Log
 
@@ -1476,6 +1497,7 @@ update-state-available = доступна версия { $version }
 update-state-available-unreached = доступна версия { $version }, но не удалось связаться со списком релизов
 update-state-downloading = скачиваем { $version }...
 update-state-ready = версия { $version } готова: перезапустите Impulse, чтобы установить её
+update-state-permission = Версия { $version } готова. Нажмите «Перезапустить», и Windows спросит разрешения на установку.
 update-check-failed = не удалось связаться со списком релизов
 update-install-failed = не удалось установить обновление
 update-check = Проверить
@@ -1499,6 +1521,7 @@ update-chip-available = Обновление { $version }
 update-chip-downloading = Скачивание...
 update-ask-title = Перезапустить и обновить до { $version }?
 update-ask = Иначе обновление установится, когда вы выйдете из Impulse.
+update-ask-permission = Папку, в которой лежит Impulse, может менять только администратор, поэтому Windows спросит разрешения. Переместите Impulse.exe в другую папку, и обновления будут устанавливаться сами.
 update-changelog-hint = что изменилось в каждой версии
 update-open = Открыть
 

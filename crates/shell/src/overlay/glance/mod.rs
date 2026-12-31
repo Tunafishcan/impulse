@@ -319,7 +319,9 @@ impl Glance {
             bends.map_or(0., |filter| f32::from(filter.blur * 3. + filter.refraction * 2.))
         });
         let gap = (reach[0].max(reach[1]) * monitor.scale).ceil() as u32;
-        atlas::Layout::pack(places, (frame.width, frame.height), (monitor.area.left, monitor.area.top), gap)
+        // Under Wine it is clear, not cloaked, and a fullscreen game ends the compositing that hides a clear window: left of every screen.
+        let origin = if client::wine() { (-(atlas::LARGEST as i32), 0) } else { (monitor.area.left, monitor.area.top) };
+        atlas::Layout::pack(places, (frame.width, frame.height), origin, gap)
     }
 
     fn follow(&mut self, follow: bool, cx: &mut App) {

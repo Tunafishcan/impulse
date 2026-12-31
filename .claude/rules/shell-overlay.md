@@ -30,6 +30,7 @@ paths:
 - The first canvas ask waits (60 s at most) for a window of a game's size: an Unreal game holds a hidden window in front while it loads.
 - Posted mouse input (`foreground::post_input`) carries no modifiers; typed keys bring no key-ups, IME or dead keys.
 - The window stays cloaked until a frame of the new layout shows (`reveal`, 500 ms at most).
+- Under Wine nothing is cloaked, a window is made clear instead. A window manager may raise Impulse's own over the game and give it the click, or the focus as it turns fullscreen: inside, it is `passive` there. The cards' window lies left of every screen: a fullscreen game ends KWin's compositing on X11, and what was clear shows.
 
 ## Decisions
 - IN-GAME by default, the first run's tile ticked: the first start says what is downloaded, and nothing is before its Finish. Unticked is OFF.

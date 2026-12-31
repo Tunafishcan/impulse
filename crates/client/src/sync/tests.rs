@@ -463,3 +463,17 @@ fn hotkeys_go_with_a_round_and_are_written_only_when_they_change() {
     let stored = cloud.objects.lock().iter().filter(|(object, _)| object.name == own).map(|(_, bytes)| bytes.clone()).collect::<Vec<_>>();
     assert!(stored.contains(&newer), "never written over");
 }
+
+#[test]
+fn a_wiped_store_is_empty_and_one_out_of_reach_says_so() {
+    let cloud = Fake::default();
+    for name in ["m-1", "m-1", "f-2", "theirs"] {
+        block_on(cloud.put(name, b"x".to_vec(), None)).unwrap();
+    }
+    *cloud.offline.lock() = true;
+    assert_eq!(block_on(wipe(&cloud)).unwrap_err().kind, FailureKind::Offline);
+    *cloud.offline.lock() = false;
+    block_on(wipe(&cloud)).unwrap();
+    assert!(cloud.objects.lock().is_empty());
+    block_on(wipe(&cloud)).unwrap();
+}

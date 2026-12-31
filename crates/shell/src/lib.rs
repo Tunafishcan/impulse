@@ -32,6 +32,7 @@ mod sync;
 mod systray;
 mod trainer;
 mod ui;
+mod uninstall;
 mod update;
 
 use std::{path::Path, sync::Arc};

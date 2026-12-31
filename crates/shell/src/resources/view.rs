@@ -30,6 +30,7 @@ use crate::{
         key, redraw_on,
         text::{sized, t, text},
     },
+    uninstall::AskUninstall,
 };
 
 const LIMITS: [(Key, Option<u64>); 6] = [
@@ -48,6 +49,7 @@ const PROGRESS: Setting = Setting::new(key::RESOURCES_PROGRESS, key::RESOURCES_P
 const HOTKEYS: Setting = Setting::new(key::RESOURCES_HOTKEYS, key::RESOURCES_HOTKEYS_HINT).under(key::RESOURCES_KEPT);
 const LOGS: Setting = Setting::new(key::RESOURCES_LOGS, key::RESOURCES_LOGS_HINT).under(key::RESOURCES_KEPT);
 const DATA: Setting = Setting::bare(key::RESOURCES_DATA_FOLDER).under(key::RESOURCES_KEPT);
+const UNINSTALL: Setting = Setting::new(key::UNINSTALL_TITLE, key::UNINSTALL_HINT);
 
 pub struct ResourcesView {
     resources: Entity<Resources>,
@@ -59,11 +61,14 @@ pub struct ResourcesView {
 }
 
 impl EventEmitter<OpenSync> for ResourcesView {}
+impl EventEmitter<AskUninstall> for ResourcesView {}
 
 impl ResourcesView {
     /// Its settings for the search, in the order drawn.
     pub fn listed() -> Vec<Setting> {
-        vec![IN_USE, CLEAR_CACHES, LIMIT, PROGRESS, HOTKEYS, LOGS, DATA]
+        let mut listed = vec![IN_USE, CLEAR_CACHES, LIMIT, PROGRESS, HOTKEYS, LOGS, DATA];
+        listed.extend(uninstalls().then_some(UNINSTALL));
+        listed
     }
 }
 
@@ -101,6 +106,7 @@ impl Render for ResourcesView {
             .child(self.hotkeys_row(light, cx))
             .child(logs_row(light, cx))
             .child(data_row(resources.data_dir().to_path_buf(), cx))
+            .children(uninstalls().then(|| uninstall_row(cx)))
             .into_any_element()
     }
 }
@@ -256,8 +262,18 @@ fn logs_row(light: &Light, cx: &Context<ResourcesView>) -> impl IntoElement {
 /// Where the app keeps its files, and OPEN.
 fn data_row(data: PathBuf, cx: &App) -> impl IntoElement {
     setting_about(&DATA, data.display().to_string(), cx)
-        .border_b_0()
+        .when(!uninstalls(), |row| row.border_b_0())
         .child(folder_button("data-open", key::RESOURCES_OPEN, cx).on_press(move |_, _, cx| cx.open_with_system(&data)))
+}
+
+/// Under Wine `impulse-proton` installed Impulse, and only it knows all it put there.
+fn uninstalls() -> bool {
+    !client::wine()
+}
+
+fn uninstall_row(cx: &Context<ResourcesView>) -> impl IntoElement {
+    let uninstall = button("uninstall", t(cx, key::UNINSTALL), Variant::Outline, Role::Danger, Size::Sm, cx);
+    setting(&UNINSTALL, cx).border_b_0().child(uninstall.on_press(cx.listener(|_, _, _, cx| cx.emit(AskUninstall))))
 }
 
 /// A cache's color, in the bar and beside its row.

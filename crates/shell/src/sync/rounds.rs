@@ -49,7 +49,7 @@ pub(super) struct Rounds {
     due: Option<Instant>,
     blocked: Option<Instant>,
     failures: u32,
-    _round: Option<Task<()>>,
+    pub(super) round: Option<Task<()>>,
     _quota: Option<Task<()>>,
     _timer: Option<Task<()>>,
 }
@@ -80,7 +80,7 @@ impl Syncer {
 
     /// Rounds run by themselves: connected, the sign-in good, none being made, the choice on.
     fn eligible(&self, cx: &App) -> bool {
-        self.connected() && self.consent.is_none() && self.auto(cx)
+        self.connected() && self.consent.is_none() && !self.wiping && self.auto(cx)
     }
 
     /// A round is due `after` from now, unless an earlier one already is; never before the pause a failure asked for.
@@ -123,7 +123,7 @@ impl Syncer {
 
     pub(super) fn run(&mut self, cx: &mut Context<Self>) {
         let Some(email) = self.email.clone() else { return };
-        if self.rounds.running {
+        if self.rounds.running || self.wiping {
             return;
         }
         let rounds = &mut self.rounds;
@@ -133,7 +133,7 @@ impl Syncer {
         // Taken as the round starts: switched off meanwhile, the round still carries them.
         let hotkeys = self.keys(cx).then(|| self.hotkeys.downgrade());
         let (store, maps, paths, era) = (self.store.clone(), self.maps.downgrade(), self.paths.clone(), self.era);
-        self.rounds._round = Some(cx.spawn(async move |sync, cx| {
+        self.rounds.round = Some(cx.spawn(async move |sync, cx| {
             let (mut ui, shown) = (cx.clone(), sync.clone());
             let step = |step| {
                 shown

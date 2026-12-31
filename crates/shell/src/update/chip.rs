@@ -41,15 +41,15 @@ pub fn chip(updates: &Entity<Updates>, cx: &App) -> Option<impl IntoElement> {
 fn ask(updates: Entity<Updates>, version: &str, window: &mut Window, cx: &mut App) {
     let title = tf(cx, key::UPDATE_ASK_TITLE, &[("version", Arg::Str(version))]);
     let asked = dialog(title.clone(), move |handle, _, cx| {
-        let held = updates.read(cx).held(cx);
+        let state = updates.read(cx);
+        let (words, can_restart) = (t(cx, state.caution(cx).unwrap_or(key::UPDATE_ASK)), state.can_restart(cx));
         let (later, updates) = (handle.clone(), updates.clone());
         let buttons = [
             button("update-later", t(cx, key::UPDATE_LATER), Variant::Outline, Role::Neutral, Size::Md, cx)
                 .on_press(move |_, window, cx| later.close(window, cx)),
             button("update-restart", t(cx, key::UPDATE_RESTART), Variant::Solid, Role::Accent, Size::Md, cx)
-                .on_press_unless(held.is_some(), move |_, _, cx| updates.update(cx, |updates, cx| updates.restart(cx))),
+                .on_press_unless(!can_restart, move |_, _, cx| updates.update(cx, |updates, cx| updates.restart(cx))),
         ];
-        let words = t(cx, held.unwrap_or(key::UPDATE_ASK));
         card(title.clone(), Some(handle), message(words, buttons, cx), cx)
     });
     show(asked, window, cx);

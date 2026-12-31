@@ -11,6 +11,7 @@ close = Kapat
 clear-filter = Filtreyi temizle
 cancel = İptal
 done = Bitti
+stop-first = Önce trainerı durdur.
 day ={ $day } { $month ->
     [1] Oca
     [2] Şub
@@ -207,7 +208,7 @@ library-add-game = Oyun ekle
 library-resize = Oyun listesini yeniden boyutlandır
 library-live = Aktif
 library-waiting = Bekliyor
-library-update = Güncelleme
+library-outdated = Çalışmayabilir
 library-no-trainer = Trainer yok
 library-engine-count = { $engine } { $count }
 library-menu = Liste seçenekleri
@@ -386,8 +387,6 @@ cheats-no-match = Eşleşen hile yok
 cheats-no-pinned = Eşleşen sabitlenmiş hile yok
 cheats-no-active = Eşleşen açık hile yok
 cheats-no-saved = Eşleşen kayıtlı hile yok
-cheats-updated = Oyun güncellendi
-cheats-updated-body = Oyunun sürümü trainerın desteklediği sürümden daha yeni. Trainer güncellenene kadar bazı hileler çalışmayabilir.
 cheats-retired = Güncellenmeyen trainer
 cheats-retired-body = Artık güncellenmiyor ve yalnızca oyunun eski sürümlerinde çalışabilir.
 cheats-refused = { $count ->
@@ -540,10 +539,12 @@ trainer-mods = { $count ->
    *[other] { $count } hile
 }
 trainer-from = { $store } trainer
+trainer-from-tip = { $store } sürümü için yapıldı. Sürümler mağazalar arasında farklıdır, bu yüzden seninkine uymayabilir.
 trainer-version = v{ $version }
 trainer-version-unknown = Sürüm bilinmiyor
 trainer-not-installed = Kurulu değil
-trainer-update-pending = Güncelleme bekliyor
+trainer-outdated = Trainer eski olabilir
+trainer-outdated-body = Oyununun sürümüyle eşleşmiyor ama yine de çalışabilir. Trainer güncellemelerini { $provider } yayınlar, Impulse da bunları kendisi alır.
 trainer-sessions = { $count ->
     [one] { $count } oturum
    *[other] { $count } oturum
@@ -1358,6 +1359,26 @@ resources-kilobytes = { $size } KB
 resources-megabytes = { $size } MB
 resources-gigabytes = { $size } GB
 resources-terabytes = { $size } TB
+uninstall-title = Impulse'u kaldır
+uninstall-hint = uygulama ve bu bilgisayarda sakladığı her şey
+uninstall = Kaldır
+uninstall-body = Impulse kapanır ve bu bilgisayarda sakladığı her şeyle birlikte kendini kaldırır. Bu işlem geri alınamaz.
+uninstall-data = Haritaların, kısayolların, ayarların, oturumların ve indirmelerin
+uninstall-app = Uygulama
+uninstall-rule = Uzaktan kontrolün güvenlik duvarı kuralını kaldır
+uninstall-rule-hint = Windows senden izin ister.
+uninstall-drive = Google Drive'daki kopyayı sil
+uninstall-drive-hint = Eşitleme diğer bilgisayarlarında da durur. Orada zaten olanlar kalır.
+uninstall-stays = Oyunlarına, kayıtlarına ve Wand'a dokunulmaz.
+uninstall-step-copy = Hazırlanıyor...
+uninstall-step-rule = Windows bekleniyor...
+uninstall-step-drive = Google Drive temizleniyor...
+uninstall-denied = Windows, Impulse'un kendi dosyasını kaldırmasına izin vermiyor. Impulse'u yönetici olarak başlat ve yeniden dene.
+uninstall-failed = Impulse kaldırma işlemini başlatamadı. Bu bilgisayardan hiçbir şey kaldırılmadı.
+uninstall-rule-declined = Güvenlik duvarı kuralı için iznin gerekiyor. Yeniden dene ya da kalması için işaretini kaldır.
+uninstall-rule-failed = Güvenlik duvarı kuralı kaldırılamadı. Kalması için işaretini kaldır.
+uninstall-drive-failed = Google Drive tamamen temizlenemedi. Yeniden dene ya da geri kalanı bırakmak için işaretini kaldır.
+uninstall-in-use = Impulse'un bir dosyası hâlâ kullanılıyor. Onunla oynadığın oyunları kapat ve Yeniden Dene'ye bas. İptal, geri kalanı olduğu yerde bırakır.
 
 ## Log
 
@@ -1408,6 +1429,7 @@ update-state-available = { $version } sürümü hazır
 update-state-available-unreached = { $version } sürümü hazır, ancak sürüm listesine ulaşılamadı
 update-state-downloading = { $version } indiriliyor...
 update-state-ready = { $version } hazır: kurmak için Impulse'u yeniden başlat
+update-state-permission = { $version } hazır. Şimdi yeniden başlat'a bas, Windows kurmak için senden izin ister.
 update-check-failed = sürüm listesine ulaşılamadı
 update-install-failed = güncelleme kurulamadı
 update-check = Şimdi denetle
@@ -1431,6 +1453,7 @@ update-chip-available = Güncelle { $version }
 update-chip-downloading = İndiriliyor...
 update-ask-title = { $version } sürümüne güncellemek için yeniden başlatılsın mı?
 update-ask = Aksi halde güncelleme Impulse'tan çıkınca kurulur.
+update-ask-permission = Impulse'un bulunduğu klasörü yalnızca bir yönetici değiştirebilir, bu yüzden Windows senden izin ister. Impulse.exe'yi başka bir klasöre taşı, güncellemeler kendiliğinden kurulsun.
 update-changelog-hint = her sürümde neyin değiştiği
 update-open = Aç
 

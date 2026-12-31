@@ -11,6 +11,7 @@ close = Schließen
 clear-filter = Filter leeren
 cancel = Abbrechen
 done = Fertig
+stop-first = Stoppe zuerst den Trainer.
 day = { $day }. { $month ->
     [1] Jan
     [2] Feb
@@ -216,7 +217,7 @@ library-add-game = Spiel hinzufügen
 library-resize = Größe der Spieleliste ändern
 library-live = Live
 library-waiting = Wartet
-library-update = Update
+library-outdated = Evtl. ohne Wirkung
 library-no-trainer = Kein Trainer
 library-engine-count = { $engine } { $count }
 library-menu = Listenoptionen
@@ -398,8 +399,6 @@ cheats-no-match = Keine passenden Mods
 cheats-no-pinned = Keine passenden angehefteten Mods
 cheats-no-active = Keine passenden aktiven Mods
 cheats-no-saved = Keine passenden gespeicherten Mods
-cheats-updated = Spiel-Update
-cheats-updated-body = Der Trainer unterstützt die aktuelle Spielversion noch nicht. Manche Mods funktionieren eventuell erst nach einem Trainer-Update.
 cheats-retired = Eingestellter Trainer
 cheats-retired-body = Er erhält keine Updates mehr und funktioniert eventuell nur mit älteren Spielversionen.
 cheats-refused = { $count ->
@@ -558,10 +557,12 @@ trainer-mods = { $count ->
    *[other] { $count } Mods
 }
 trainer-from = { $store }-Trainer
+trainer-from-tip = Für die { $store }-Version gemacht. Versionen unterscheiden sich zwischen Stores, daher passt er eventuell nicht zu deiner.
 trainer-version = v{ $version }
 trainer-version-unknown = Version unbekannt
 trainer-not-installed = Nicht installiert
-trainer-update-pending = Update ausstehend
+trainer-outdated = Trainer evtl. veraltet
+trainer-outdated-body = Er passt nicht zu deiner Spielversion, funktioniert aber vielleicht trotzdem. Trainer-Updates kommen von { $provider }, und Impulse lädt sie von selbst.
 trainer-sessions = { $count ->
     [one] { $count } Sitzung
    *[other] { $count } Sitzungen
@@ -1376,6 +1377,26 @@ resources-kilobytes = { $size } KB
 resources-megabytes = { $size } MB
 resources-gigabytes = { $size } GB
 resources-terabytes = { $size } TB
+uninstall-title = Impulse deinstallieren
+uninstall-hint = die App und alles, was sie auf diesem PC speichert
+uninstall = Deinstallieren
+uninstall-body = Impulse wird beendet und entfernt sich mit allem, was es auf diesem PC speichert. Das lässt sich nicht rückgängig machen.
+uninstall-data = Deine Karten, Hotkeys, Einstellungen, Anmeldungen und Downloads
+uninstall-app = Die App
+uninstall-rule = Firewall-Regel des Remote-Panels entfernen
+uninstall-rule-hint = Windows fragt nach deiner Erlaubnis.
+uninstall-drive = Kopie in Google Drive löschen
+uninstall-drive-hint = Die Synchronisierung endet auch auf deinen anderen PCs. Was dort schon liegt, bleibt.
+uninstall-stays = Deine Spiele, ihre Spielstände und Wand bleiben unberührt.
+uninstall-step-copy = Wird vorbereitet...
+uninstall-step-rule = Warte auf Windows...
+uninstall-step-drive = Google Drive wird geleert...
+uninstall-denied = Windows lässt Impulse die eigene Datei nicht entfernen. Starte Impulse als Administrator und versuche es erneut.
+uninstall-failed = Impulse konnte die Deinstallation nicht starten. Auf diesem PC wurde nichts entfernt.
+uninstall-rule-declined = Für die Firewall-Regel ist deine Erlaubnis nötig. Versuche es erneut oder entferne das Häkchen, um sie zu behalten.
+uninstall-rule-failed = Die Firewall-Regel konnte nicht entfernt werden. Entferne das Häkchen, um sie zu behalten.
+uninstall-drive-failed = Google Drive wurde nicht vollständig geleert. Versuche es erneut oder entferne das Häkchen, um den Rest dort zu lassen.
+uninstall-in-use = Eine Datei von Impulse wird noch verwendet. Schließe die Spiele, die du damit gespielt hast, und klicke auf Wiederholen. Mit Abbrechen bleibt der Rest, wo er ist.
 
 ## Log
 
@@ -1426,6 +1447,7 @@ update-state-available = Version { $version } ist verfügbar
 update-state-available-unreached = Version { $version } ist verfügbar, aber der Release-Feed war nicht erreichbar
 update-state-downloading = { $version } wird heruntergeladen...
 update-state-ready = { $version } ist bereit: Impulse neu starten, um sie zu installieren
+update-state-permission = { $version } ist bereit. Klicke auf „Jetzt neu starten“, dann fragt Windows nach deiner Erlaubnis für die Installation.
 update-check-failed = der Release-Feed ist nicht erreichbar
 update-install-failed = das Update konnte nicht installiert werden
 update-check = Jetzt prüfen
@@ -1449,6 +1471,7 @@ update-chip-available = Update { $version }
 update-chip-downloading = Lädt...
 update-ask-title = Für das Update auf { $version } neu starten?
 update-ask = Sonst wird es installiert, sobald du Impulse beendest.
+update-ask-permission = Den Ordner von Impulse kann nur ein Administrator ändern, daher fragt Windows nach deiner Erlaubnis. Verschiebe Impulse.exe in einen anderen Ordner, dann installieren sich Updates von selbst.
 update-changelog-hint = was sich in jeder Version geändert hat
 update-open = Öffnen
 

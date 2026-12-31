@@ -32,8 +32,22 @@ const PATIENCE: Duration = Duration::from_secs(120);
 /// Asks UAC to drop the inbound rules for `program` (a dismissed prompt's Block) and allow it in over TCP on private
 /// and domain networks, never public ones; waits for it. `false`: the user declined.
 pub fn allow(program: &Path) -> Result<bool> {
+    elevated(&format!(
+        "{}
+New-NetFirewallRule -DisplayName '{RULE}' -Direction Inbound -Action Allow -Program $program -Protocol TCP -Profile Private,Domain | Out-Null",
+        dropping(program)
+    ))
+}
+
+/// Asks UAC to drop the inbound rules for `program`, as `allow` does first. `false`: the user declined.
+pub fn forget(program: &Path) -> Result<bool> {
+    elevated(&dropping(program))
+}
+
+/// Runs `script` in an elevated PowerShell and waits for it. `false`: the user declined.
+fn elevated(script: &str) -> Result<bool> {
     let shell = HSTRING::from(system_dir()?.join(r"WindowsPowerShell\v1.0\powershell.exe").as_os_str());
-    let parameters = HSTRING::from(format!("-NoProfile -NonInteractive -EncodedCommand {}", encoded(&script(program))));
+    let parameters = HSTRING::from(format!("-NoProfile -NonInteractive -EncodedCommand {}", encoded(script)));
     let mut info = SHELLEXECUTEINFOW {
         cbSize: mem::size_of::<SHELLEXECUTEINFOW>() as u32,
         fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
@@ -54,14 +68,14 @@ pub fn allow(program: &Path) -> Result<bool> {
     let process = unsafe { Owned::new(info.hProcess) };
     // SAFETY: a live process handle, owned by `process`.
     if unsafe { WaitForSingleObject(*process, PATIENCE.as_millis() as u32) } != WAIT_OBJECT_0 {
-        bail!("the firewall rule took too long");
+        bail!("the firewall rules took too long");
     }
     let mut code = 0;
     // SAFETY: as above; the process has ended.
     unsafe { GetExitCodeProcess(*process, &mut code) }.context("read PowerShell's exit")?;
     match code {
         0 => Ok(true),
-        code => bail!("the firewall rule was not added (exit {code})"),
+        code => bail!("the firewall rules were not changed (exit {code})"),
     }
 }
 
@@ -76,15 +90,15 @@ pub fn open_network_settings() -> Result<()> {
     }
 }
 
-/// The path comes in base64, so no character of it ends PowerShell's string.
-fn script(program: &Path) -> String {
+/// Drops the inbound rules for `program`, left in `$program`. The path comes in base64, so no character of it ends
+/// PowerShell's string.
+fn dropping(program: &Path) -> String {
     let path = encoded(&program.to_string_lossy());
     format!(
         "$ErrorActionPreference = 'Stop'
 $program = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{path}'))
 Get-NetFirewallApplicationFilter | Where-Object {{ [Environment]::ExpandEnvironmentVariables($_.Program) -eq $program }} |
-    Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' }} | Remove-NetFirewallRule
-New-NetFirewallRule -DisplayName '{RULE}' -Direction Inbound -Action Allow -Program $program -Protocol TCP -Profile Private,Domain | Out-Null"
+    Get-NetFirewallRule | Where-Object {{ $_.Direction -eq 'Inbound' }} | Remove-NetFirewallRule"
     )
 }
 
@@ -109,7 +123,7 @@ mod tests {
 
     #[test]
     fn the_path_reaches_powershell_whole() {
-        let script = script(Path::new(r"C:\It's ‘quoted’\Impulse.exe"));
+        let script = dropping(Path::new(r"C:\It's ‘quoted’\Impulse.exe"));
         assert!(!script.contains("quoted"), "only base64 carries it");
         assert_eq!(encoded("A'"), "QQAnAA==");
     }

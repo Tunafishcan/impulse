@@ -1,30 +1,21 @@
 //! Getting the new executable in place of the running one: download beside it, swap by renames, start it.
 
 use std::{
-    ffi::{OsStr, OsString},
+    ffi::OsString,
     fs,
-    io::{self, Cursor},
-    mem,
-    os::windows::ffi::OsStrExt,
+    io::Cursor,
     path::{Path, PathBuf},
     process::{self, Command},
 };
 
 use anyhow::{Context, Result, ensure};
 use sha2::{Digest, Sha256};
-use windows_sys::{
-    Win32::{
-        Foundation::ERROR_CANCELLED,
-        UI::{
-            Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW},
-            WindowsAndMessaging::SW_SHOWNORMAL,
-        },
-    },
-    core::w,
-};
 use zip::ZipArchive;
 
-use crate::feed::{File, Release, secure};
+use crate::{
+    admin::{elevated, line},
+    feed::{File, Release, secure},
+};
 
 /// The flag a restarted Impulse starts with, followed by the pid of the one it replaces.
 const RESTARTED: &str = "--restarted";
@@ -32,10 +23,10 @@ const RESTARTED: &str = "--restarted";
 const ENTRY: &str = "Impulse.exe";
 /// The most a download, and the executable in it, may weigh: our own cap, not `fetch::MAX_BODY`, which an installed
 /// build cannot raise for the release that would.
-const MAX_SIZE: u64 = 256 << 20;
+pub(crate) const MAX_SIZE: u64 = 256 << 20;
 
 /// `exe`'s sibling named like it plus `suffix`.
-fn beside(exe: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn beside(exe: &Path, suffix: &str) -> PathBuf {
     let mut name: OsString = exe.file_name().unwrap_or_default().to_owned();
     name.push(suffix);
     exe.with_file_name(name)
@@ -48,7 +39,7 @@ impl File {
     }
 }
 
-fn get(url: &str, sha256: &str, most: u64) -> Result<Vec<u8>> {
+pub(crate) fn get(url: &str, sha256: &str, most: u64) -> Result<Vec<u8>> {
     ensure!(secure(url), "the download is not https");
     let stream = fetch::open(url)?;
     ensure!(stream.status == 200, "the download answered {}", stream.status);
@@ -60,8 +51,12 @@ fn get(url: &str, sha256: &str, most: u64) -> Result<Vec<u8>> {
 /// Downloads the release to `<exe>.new`, unzipped when the release is a zip. A body that is not the digest's is never
 /// written, nor opened as a zip.
 pub fn download(release: &Release, exe: &Path) -> Result<()> {
-    let body = get(&release.url, &release.sha256, MAX_SIZE)?;
-    let bytes = if release.zip { unzip(&body)? } else { body };
+    stage(get(&release.url, &release.sha256, MAX_SIZE)?, release.zip, exe)
+}
+
+/// Writes a verified release's executable to `<exe>.new`, for `swap`.
+pub(crate) fn stage(body: Vec<u8>, zip: bool, exe: &Path) -> Result<()> {
+    let bytes = if zip { unzip(&body)? } else { body };
     disk::replace(&beside(exe, ".new"), &bytes)
 }
 
@@ -73,7 +68,7 @@ fn unzip(archive: &[u8]) -> Result<Vec<u8>> {
     disk::bounded(entry, MAX_SIZE).context("read Impulse.exe in the zip")
 }
 
-fn verify(body: &[u8], sha256: &str) -> Result<()> {
+pub(crate) fn verify(body: &[u8], sha256: &str) -> Result<()> {
     ensure!(format!("{:x}", Sha256::digest(body)) == sha256, "the download does not match its digest");
     Ok(())
 }
@@ -116,40 +111,12 @@ pub fn restart(exe: &Path) -> Result<()> {
 
 /// Starts `exe` with `args` as administrator through UAC's prompt, as `restart` does: `false` when the user declined it.
 pub fn restart_elevated(exe: &Path, args: &[&str]) -> Result<bool> {
-    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
-    let (file, parameters) = (wide(exe.as_os_str()), wide(OsStr::new(&parameters(process::id(), args))));
-    let mut info = SHELLEXECUTEINFOW {
-        cbSize: mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-        fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
-        lpVerb: w!("runas"),
-        lpFile: file.as_ptr(),
-        lpParameters: parameters.as_ptr(),
-        nShow: SW_SHOWNORMAL,
-        ..Default::default()
-    };
-    // SAFETY: the strings are NUL-terminated and outlive the call; `info` carries its own size.
-    if unsafe { ShellExecuteExW(&mut info) } != 0 {
-        return Ok(true);
-    }
-    let error = io::Error::last_os_error();
-    if error.raw_os_error() == Some(ERROR_CANCELLED as i32) {
-        return Ok(false);
-    }
-    Err(error).context("start the executable as administrator")
+    Ok(elevated(exe, &parameters(process::id(), args))?.is_some())
 }
 
-/// The command line `restart_elevated` passes: the restart flag and `pid`, then `args`, one holding a space quoted.
+/// The command line `restart_elevated` passes: the restart flag and `pid`, then `args`.
 fn parameters(pid: u32, args: &[&str]) -> String {
-    let mut line = format!("{RESTARTED} {pid}");
-    for arg in args {
-        line.push(' ');
-        if arg.contains(' ') {
-            line.push_str(&format!("\"{arg}\""));
-        } else {
-            line.push_str(arg);
-        }
-    }
-    line
+    line(&[&[RESTARTED, &pid.to_string()], args].concat())
 }
 
 /// The pid of the Impulse this one replaces, when `args` are the ones `restart` passes.
@@ -159,14 +126,14 @@ pub fn restarted(mut args: impl Iterator<Item = OsString>) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::Write;
 
     use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
     use super::*;
 
-    fn zipped(name: &str, bytes: &[u8]) -> Vec<u8> {
+    pub(crate) fn zipped(name: &str, bytes: &[u8]) -> Vec<u8> {
         let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
         zip.start_file(name, SimpleFileOptions::default().compression_method(CompressionMethod::Deflated)).unwrap();
         zip.write_all(bytes).unwrap();

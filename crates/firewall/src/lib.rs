@@ -7,7 +7,7 @@ mod policy;
 
 use std::{net::SocketAddr, path::Path};
 
-pub use elevate::{allow, open_network_settings};
+pub use elevate::{allow, forget, open_network_settings};
 
 const DOMAIN: i32 = 1;
 const PRIVATE: i32 = 2;
@@ -35,6 +35,14 @@ pub fn reach(program: &Path, address: SocketAddr) -> Option<Reach> {
             None
         }
     }
+}
+
+/// Whether an inbound rule names `program`, whatever it says; `false` when the policy cannot be read.
+pub fn has_rule(program: &Path) -> bool {
+    policy::names(&program.to_string_lossy()).unwrap_or_else(|e| {
+        log::warn!("firewall rules not read: {e:#}");
+        false
+    })
 }
 
 /// A network profile the computer is on now.

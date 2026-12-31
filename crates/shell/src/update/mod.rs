@@ -2,6 +2,7 @@
 //! Impulse quits. `Updates` is the state; `UpdatePanel` draws the ABOUT tab's rows and `chip` the status bar's.
 
 mod chip;
+mod install;
 mod notes;
 mod panel;
 
@@ -11,14 +12,14 @@ use anyhow::Result;
 use blocking::unblock;
 use client::storage::{Paths, Stored};
 use gpui_kit::{App, Context, Entity, EventEmitter, SharedString, Task};
-use i18n::Key;
 use serde::{Deserialize, Serialize};
 use updater::{Check, Release, Section, Version};
 
 pub use chip::chip;
 pub use panel::UpdatePanel;
 
-use crate::{about::FEED, run::Runs, settings::Settings, ui::key};
+use self::install::{Plan, Staged, apply};
+use crate::{about::FEED, run::Runs, settings::Settings};
 
 /// The first look is a moment after start, so it never competes with the window opening.
 const START_DELAY: Duration = Duration::from_secs(10);
@@ -71,24 +72,14 @@ pub enum Status {
 enum Busy {
     Checking,
     Downloading,
+    /// Windows asks the user, then the elevated Impulse works.
+    Installing,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Failed {
     Check,
     Install,
-}
-
-/// What the swap at quit needs. The quit hook holds it, not the entity: a window that closes may drop the entity
-/// before the app quits.
-#[derive(Default)]
-struct Plan {
-    /// Where an update goes; `None` when Windows would not say.
-    exe: Option<PathBuf>,
-    /// The version fetched beside the executable and still on offer.
-    ready: Option<Version>,
-    /// RESTART NOW was pressed: the swap starts the new executable.
-    restarting: bool,
 }
 
 pub struct Updates {
@@ -107,8 +98,9 @@ pub struct Updates {
     checked: bool,
     /// The auto-check is on (`!no_update_check`); kept to see it switched.
     watching: bool,
-    /// The release in `<exe>.new`, waiting for the swap.
-    staged: Option<Release>,
+    staged: Option<Staged>,
+    /// Where a release waits when only an administrator may change the executable.
+    kept: PathBuf,
     task: Task<()>,
     /// The next look by itself; each answer sets it again.
     schedule: Task<()>,
@@ -155,6 +147,7 @@ impl Updates {
             checked: false,
             watching,
             staged: None,
+            kept: paths.updates(),
             task: Task::ready(()),
             schedule: Task::ready(()),
             retries: 0,
@@ -230,26 +223,6 @@ impl Updates {
 
     pub fn present(&mut self, mode: Mode, cx: &mut Context<Self>) {
         cx.emit(Present(mode));
-    }
-
-    /// Why the update waits for the quit: a restart would cut a running trainer off, and under Wine leave an Impulse
-    /// that `impulse-proton` did not start, so does not follow.
-    pub fn held(&self, cx: &App) -> Option<Key> {
-        match client::wine() {
-            true => Some(key::UPDATE_AT_QUIT),
-            false => self.runs.read(cx).is_active().then_some(key::UPDATE_BUSY),
-        }
-    }
-
-    pub fn can_restart(&self, cx: &App) -> bool {
-        self.ready().is_some() && self.held(cx).is_none()
-    }
-
-    pub fn restart(&mut self, cx: &mut Context<Self>) {
-        if self.can_restart(cx) {
-            self.plan.borrow_mut().restarting = true;
-            cx.quit();
-        }
     }
 
     /// CHECK NOW: asks whatever the auto-check says and opens the notes of a release on offer.
@@ -334,17 +307,22 @@ impl Updates {
         self.staged = None;
         self.publish();
         self.busy = Some(Busy::Downloading);
+        let kept = self.kept.clone();
         self.task = cx.spawn(async move |updates, cx| {
             let wanted = release.clone();
-            let done = unblock(move || updater::download(&wanted, &exe)).await;
+            let done = unblock(move || match updater::protected(&exe) {
+                true => updater::keep(&wanted, &kept).map(Some),
+                false => updater::download(&wanted, &exe).map(|()| None),
+            })
+            .await;
             updates.update(cx, |updates, cx| updates.fetched(release, done, cx)).ok();
         });
     }
 
-    fn fetched(&mut self, release: Release, done: Result<()>, cx: &mut Context<Self>) {
+    fn fetched(&mut self, release: Release, done: Result<Option<PathBuf>>, cx: &mut Context<Self>) {
         self.busy = None;
         match done {
-            Ok(()) => self.staged = Some(release),
+            Ok(kept) => self.staged = Some(Staged { release, kept }),
             Err(e) => {
                 log::warn!("update download: {e:#}");
                 // A download the offer has left behind (another channel) says nothing of the one now on offer.
@@ -413,25 +391,6 @@ impl Updates {
 
     /// The fetched release, if it is still the one on offer.
     fn ready(&self) -> Option<&Release> {
-        self.staged.as_ref().filter(|staged| self.is_newest(staged))
-    }
-
-    /// Tells the quit hook what to swap in.
-    fn publish(&self) {
-        self.plan.borrow_mut().ready = self.ready().map(|release| release.version.clone());
-    }
-}
-
-/// On quit: the fetched release takes the executable's place, and a restart starts it.
-fn apply(plan: &Plan) {
-    let (Some(exe), Some(version)) = (plan.exe.as_deref(), &plan.ready) else { return };
-    if let Err(e) = updater::swap(exe) {
-        return log::warn!("update not installed: {e:#}");
-    }
-    log::info!("updated to {version}");
-    if plan.restarting
-        && let Err(e) = updater::restart(exe)
-    {
-        log::warn!("{e:#}");
+        self.staged.as_ref().map(|staged| &staged.release).filter(|release| self.is_newest(release))
     }
 }

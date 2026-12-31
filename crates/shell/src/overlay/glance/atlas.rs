@@ -17,7 +17,7 @@ use super::{
 type Crop = Bounds<DevicePixels>;
 
 /// The side of a texture.
-const LARGEST: u32 = 16384;
+pub(super) const LARGEST: u32 = 16384;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Slot {

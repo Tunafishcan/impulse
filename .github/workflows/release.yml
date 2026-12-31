@@ -85,7 +85,9 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --json name,url,body,isPrerelease > release.json
           # Headings become bold (embeds render them unreliably); an embed description caps at 4096.
-          jq '. as $r | {
+          # The role is `Releases 🔔`: the members who asked for a ping.
+          jq --arg role 1587898945403748535 '. as $r | {
+            content: "<@&\($role)>",
             embeds: [{
               title: $r.name,
               url: $r.url,
@@ -93,6 +95,6 @@ jobs:
                 | if length > 3800 then .[:3800] + "\n\n[Read the rest on GitHub](\($r.url))" else . end),
               color: (if $r.isPrerelease then 16756768 else 13041469 end)
             }],
-            allowed_mentions: {parse: []}
+            allowed_mentions: {roles: [$role]}
           }' release.json > payload.json
           curl -sSf -X POST -H 'Content-Type: application/json' -d @payload.json "$WEBHOOK"

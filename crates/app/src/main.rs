@@ -7,6 +7,7 @@ use std::{
     env,
     ffi::OsString,
     path::{Path, PathBuf},
+    process,
     sync::{Arc, OnceLock},
 };
 
@@ -47,6 +48,12 @@ fn main() {
     if own_args().any(|arg| arg == host::QUIT) {
         return tray::quit();
     }
+    if let Some(code) = updater::installing(own_args()) {
+        process::exit(code);
+    }
+    if let Some(removal) = updater::removal(own_args()) {
+        return remove(removal);
+    }
     let hosted = Hosted::parse();
     // One Impulse at a time: a second start shows the first, which may sit in the tray. An update's restart
     // waits for the one it replaces instead. A debug build claims nothing, so it runs beside an installed one.
@@ -57,7 +64,7 @@ fn main() {
         }
         return;
     }
-    let data_dir = PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set on Windows")).join("Impulse");
+    let data_dir = data_dir();
     journal::init(&data_dir);
     if let Ok(exe) = env::current_exe() {
         updater::cleanup(&exe);
@@ -100,6 +107,20 @@ fn main() {
         .detach();
         cx.activate(true);
     });
+}
+
+fn data_dir() -> PathBuf {
+    PathBuf::from(env::var_os("LOCALAPPDATA").expect("LOCALAPPDATA is set on Windows")).join("Impulse")
+}
+
+/// This process is the temporary copy that removes the Impulse that quit.
+fn remove(removal: updater::Removal) {
+    // Claimed to the end: no Impulse starts while its files go, and one that runs keeps them.
+    if tray::claim(Some(removal.pid)) {
+        ::tables::sweep();
+        removal.run(&data_dir());
+    }
+    removal.vanish();
 }
 
 /// The title bar marks it; a restart as administrator carries the game whose launch it continues.

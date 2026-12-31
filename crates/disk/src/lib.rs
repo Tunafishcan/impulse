@@ -145,6 +145,17 @@ pub fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// Removes `dir` and everything in it, and the folder it leads to when it is a link itself. A link inside goes, not
+/// what it leads to.
+pub fn erase(dir: &Path) -> io::Result<()> {
+    let Some(real) = found(fs::canonicalize(dir))? else { return Ok(()) };
+    if real.parent().is_none() {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    fs::remove_dir_all(&real)?;
+    found(fs::remove_dir(dir)).map(|_| ())
+}
+
 /// Bytes under `path`, a file or a folder (blocking); what cannot be read counts as nothing.
 pub fn size(path: &Path) -> u64 {
     fs::symlink_metadata(path).map_or(0, |meta| sized(path, &meta))
@@ -162,6 +173,38 @@ fn sized(path: &Path, meta: &Metadata) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn link(at: &Path, to: &Path) {
+        let made = process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(at).arg(to).output().unwrap();
+        assert!(made.status.success(), "mklink failed");
+    }
+
+    #[test]
+    fn an_erased_folder_goes_whole_and_what_its_links_lead_to_stays() {
+        let temp = tempfile::tempdir().unwrap();
+        let (data, other) = (temp.path().join("Impulse"), temp.path().join("other"));
+        fs::create_dir_all(data.join("a/b")).unwrap();
+        fs::create_dir(&other).unwrap();
+        fs::write(data.join("a/b/file"), "x").unwrap();
+        fs::write(other.join("theirs"), "x").unwrap();
+        link(&data.join("a").join("link"), &other);
+        erase(&data).unwrap();
+        assert!(!data.exists());
+        assert!(other.join("theirs").exists());
+        erase(&data).unwrap();
+    }
+
+    #[test]
+    fn a_folder_moved_behind_a_link_goes_with_the_link() {
+        let temp = tempfile::tempdir().unwrap();
+        let (data, moved) = (temp.path().join("Impulse"), temp.path().join("moved"));
+        fs::create_dir(&moved).unwrap();
+        fs::write(moved.join("file"), "x").unwrap();
+        link(&data, &moved);
+        erase(&data).unwrap();
+        assert!(!moved.exists());
+        assert!(fs::symlink_metadata(&data).is_err());
+    }
 
     #[test]
     fn a_folders_size_counts_what_lies_deeper_and_a_missing_one_is_nothing() {

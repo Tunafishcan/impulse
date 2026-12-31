@@ -11,6 +11,7 @@ close = Fermer
 clear-filter = Effacer le filtre
 cancel = Annuler
 done = Terminé
+stop-first = Arrêtez d'abord le trainer.
 day = { $day } { $month ->
     [1] janv.
     [2] févr.
@@ -216,7 +217,7 @@ library-add-game = Ajouter un jeu
 library-resize = Redimensionner la liste des jeux
 library-live = Actif
 library-waiting = En attente
-library-update = MAJ
+library-outdated = Peut ne pas marcher
 library-no-trainer = Sans trainer
 library-engine-count = { $engine } { $count }
 library-menu = Options de la liste
@@ -419,8 +420,6 @@ cheats-no-match = Aucun mod trouvé
 cheats-no-pinned = Aucun mod épinglé ne correspond
 cheats-no-active = Aucun mod actif ne correspond
 cheats-no-saved = Aucun mod gardé ne correspond
-cheats-updated = Jeu mis à jour
-cheats-updated-body = Le jeu est plus récent que le trainer. Certains mods risquent de ne pas fonctionner tant que le trainer n'aura pas été mis à jour.
 cheats-retired = Trainer abandonné
 cheats-retired-body = Il n'est plus mis à jour et risque de ne fonctionner qu'avec d'anciennes versions du jeu.
 cheats-refused = { $count ->
@@ -585,10 +584,12 @@ trainer-mods = { $count ->
    *[other] { $count } mods
 }
 trainer-from = Trainer { $store }
+trainer-from-tip = Conçu pour la version { $store }. Les versions diffèrent d'une boutique à l'autre, il se peut donc qu'il ne convienne pas à la vôtre.
 trainer-version = v{ $version }
 trainer-version-unknown = Version inconnue
 trainer-not-installed = Non installé
-trainer-update-pending = MAJ en attente
+trainer-outdated = Trainer peut-être obsolète
+trainer-outdated-body = Il ne correspond pas à la version de votre jeu, mais peut quand même fonctionner. Les mises à jour du trainer viennent de { $provider }, et Impulse les récupère tout seul.
 trainer-sessions = { $count ->
     [one] { $count } session
    *[other] { $count } sessions
@@ -1406,6 +1407,26 @@ resources-kilobytes = { $size } Ko
 resources-megabytes = { $size } Mo
 resources-gigabytes = { $size } Go
 resources-terabytes = { $size } To
+uninstall-title = Désinstaller Impulse
+uninstall-hint = l'application et tout ce qu'elle conserve sur ce PC
+uninstall = Désinstaller
+uninstall-body = Impulse se ferme et se supprime avec tout ce qu'il conserve sur ce PC. Cette action est irréversible.
+uninstall-data = Vos cartes, raccourcis, paramètres, connexions et téléchargements
+uninstall-app = L'application
+uninstall-rule = Supprimer la règle de pare-feu de la télécommande
+uninstall-rule-hint = Windows vous demandera l'autorisation.
+uninstall-drive = Effacer la copie dans Google Drive
+uninstall-drive-hint = La synchronisation s'arrête aussi sur vos autres PC. Ce qu'ils ont déjà y reste.
+uninstall-stays = Vos jeux, leurs sauvegardes et Wand ne sont pas touchés.
+uninstall-step-copy = Préparation...
+uninstall-step-rule = En attente de Windows...
+uninstall-step-drive = Nettoyage de Google Drive...
+uninstall-denied = Windows ne laisse pas Impulse supprimer son propre fichier. Lancez Impulse en tant qu'administrateur et réessayez.
+uninstall-failed = Impulse n'a pas pu lancer sa désinstallation. Rien n'a été supprimé sur ce PC.
+uninstall-rule-declined = La règle de pare-feu nécessite votre autorisation. Réessayez, ou décochez-la pour la conserver.
+uninstall-rule-failed = La règle de pare-feu n'a pas pu être supprimée. Décochez-la pour la conserver.
+uninstall-drive-failed = Google Drive n'a pas été entièrement nettoyé. Réessayez, ou décochez la case pour laisser ce qui reste.
+uninstall-in-use = Un fichier d'Impulse est encore utilisé. Fermez les jeux auxquels vous avez joué avec, puis cliquez sur Réessayer. Annuler laisse le reste en place.
 
 ## Log
 
@@ -1456,6 +1477,7 @@ update-state-available = la version { $version } est disponible
 update-state-available-unreached = la version { $version } est disponible, mais la liste des versions est inaccessible
 update-state-downloading = téléchargement de la { $version }...
 update-state-ready = la { $version } est prête : redémarrez Impulse pour l'installer
+update-state-permission = La { $version } est prête. Cliquez sur Redémarrer et Windows vous demandera l'autorisation de l'installer.
 update-check-failed = impossible de joindre la liste des versions
 update-install-failed = la mise à jour n'a pas pu être installée
 update-check = Vérifier
@@ -1479,6 +1501,7 @@ update-chip-available = Mise à jour { $version }
 update-chip-downloading = Téléchargement...
 update-ask-title = Redémarrer pour mettre à jour vers { $version } ?
 update-ask = Sinon, elle s'installera quand vous quitterez Impulse.
+update-ask-permission = Seul un administrateur peut modifier le dossier d'Impulse, Windows vous demandera donc l'autorisation. Déplacez Impulse.exe dans un autre dossier et les mises à jour s'installeront toutes seules.
 update-changelog-hint = ce qui a changé dans chaque version
 update-open = Ouvrir
 

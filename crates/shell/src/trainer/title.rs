@@ -5,14 +5,14 @@ use gpui_kit::{AnyElement, App, Div, IntoElement, SharedString, component::h_fle
 use i18n::Arg;
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{badge, clipped, icon, text},
+    widgets::{WithTip, badge, clipped, icon, text, tip},
 };
 
 use super::Trainers;
 use crate::ui::{
     assets::Icon,
     key,
-    text::{played, t, tf},
+    text::{played, t, text as said, tf},
 };
 
 /// `role`: the name's text role: `Display` takes as many lines as it needs, any other is cut to one.
@@ -64,17 +64,18 @@ fn meta(trainers: &Trainers, game: &Game, cx: &App) -> impl IntoElement {
             h_flex()
                 .gap(tk.u(1.5))
                 .child(text(Text::Meta, version, cx))
-                .when(game.support == Support::Ready, |version| version.child(icon(Icon::Check.path(), 13., tk.color.accent.ink)))
-                .when(game.update_pending(), |version| {
-                    version.child(text(Text::Meta, t(cx, key::TRAINER_UPDATE_PENDING), cx).text_color(tk.color.warning.ink))
-                }),
+                .when(game.support == Support::Ready, |version| version.child(icon(Icon::Check.path(), 13., tk.color.accent.ink))),
         )
         .child(slash())
         .child(text(Text::Meta, store, cx))
+        .when(game.update_pending(), |meta| {
+            meta.child(slash()).child(warning("outdated", t(cx, key::TRAINER_OUTDATED), outdated(trainers, game, cx)))
+        })
         .when_some(game.trainer_from(), |meta, from| {
-            let from = tf(cx, key::TRAINER_FROM, &[("store", Arg::Str(&from.name))]);
+            let store = [("store", Arg::Str(&from.name))];
+            let from = tf(cx, key::TRAINER_FROM, &store);
             meta.child(slash()).child(match game.misses_own_trainer() {
-                true => badge(from, Role::Warning).small().outline(Some(Icon::Warn.path())).into_any_element(),
+                true => warning("borrowed", from, tf(cx, key::TRAINER_FROM_TIP, &store)),
                 false => text(Text::Meta, from, cx).into_any_element(),
             })
         })
@@ -82,4 +83,15 @@ fn meta(trainers: &Trainers, game: &Game, cx: &App) -> impl IntoElement {
             let sessions = tf(cx, key::TRAINER_SESSIONS, &[("count", Arg::Num(profile.sessions as f64))]);
             meta.child(slash()).child(text(Text::Meta, played(profile.played, cx), cx)).child(slash()).child(text(Text::Meta, sessions, cx))
         })
+}
+
+/// What an outdated trainer means, and who updates it.
+pub fn outdated(trainers: &Trainers, game: &Game, cx: &App) -> SharedString {
+    let provider = trainers.library.read(cx).engines(cx).of(game).map(|engine| said(cx, &engine.provider)).unwrap_or_default();
+    tf(cx, key::TRAINER_OUTDATED_BODY, &[("provider", Arg::Str(&provider))])
+}
+
+fn warning(id: &'static str, word: SharedString, why: SharedString) -> AnyElement {
+    let badge = badge(word, Role::Warning).small().outline(Some(Icon::Warn.path()));
+    div().id(id).flex_none().child(badge).tip(tip(why)).into_any_element()
 }
