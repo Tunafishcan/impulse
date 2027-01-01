@@ -45,6 +45,7 @@ pub const REMOTE_TIP_ISOLATION: Key = Key("remote-tip-isolation");
 pub const REMOTE_TIP_TAILSCALE: Key = Key("remote-tip-tailscale");
 pub const REMOTE_NOTE_CHANGED: Key = Key("remote-note-changed");
 pub const REMOTE_NOTE_NOT_LIVE: Key = Key("remote-note-not-live");
+pub const REMOTE_NOTE_UNSAVED: Key = Key("remote-note-unsaved");
 pub const REMOTE_NOTE_BUSY: Key = Key("remote-note-busy");
 pub const REMOTE_START_BUSY: Key = Key("remote-start-busy");
 pub const REMOTE_START_NOT_INSTALLED: Key = Key("remote-start-not-installed");

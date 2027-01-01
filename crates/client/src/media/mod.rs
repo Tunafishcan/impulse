@@ -278,13 +278,10 @@ mod tests {
         atomic::{AtomicUsize, Ordering},
     };
 
-    use model::{Downloads, Failure, Source, SourceId};
+    use model::{Capabilities, Downloads, Failure, Source, SourceId};
 
     use super::*;
-    use crate::{
-        Capabilities,
-        storage::{TempPaths, temp_paths},
-    };
+    use crate::storage::{TempPaths, temp_paths};
 
     /// Answers `<path>` with its bytes, `gone` with `NotFound`, `refused` with `Refused`; counts requests.
     pub(super) struct Server(AtomicUsize);

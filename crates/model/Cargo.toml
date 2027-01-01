@@ -11,3 +11,4 @@ workspace = true
 anyhow.workspace = true
 futures.workspace = true
 parking_lot.workspace = true
+serde = { workspace = true, features = ["derive"] }

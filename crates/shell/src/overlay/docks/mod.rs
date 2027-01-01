@@ -35,6 +35,8 @@ pub(super) struct Spec {
     pub fits: bool,
     /// Flush with the screen's left or right edge, whichever half it is dropped in.
     pub edge: bool,
+    /// No toggle and no way to close it: what it holds tells when it shows.
+    pub bare: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -95,8 +97,8 @@ impl Docks {
         self.find(spec.id).map_or(spec.shown, |placed| placed.shown)
     }
 
-    /// Whether `spec`'s settings are open: its content may show what they change.
-    pub fn tweaking(&self, spec: &Spec) -> bool {
+    /// Whether `spec`'s settings are open.
+    fn tweaking(&self, spec: &Spec) -> bool {
         self.tweaking == Some(spec.id)
     }
 

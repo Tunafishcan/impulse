@@ -83,6 +83,37 @@ grep -Fq "Steam runtime" "$data/launcher.log"
 export WINEDLLOVERRIDES='winemenubuilder.exe=d;dxgi='
 run 0 'runinprefix||winemenubuilder.exe=d;dxgi=;d3d11,dxgi=n,b'
 
+# Steam shows the game as running until nothing of its prefix does. Impulse is asked to quit once two looks found no game, and killed if deaf.
+printf '#!/bin/sh\nexec /bin/sleep 0.05\n' > "$tmp/bin/sleep"
+cat > "$tmp/bin/ps" <<'STUB'
+#!/bin/sh
+echo >> "$HOME/looks"
+printf '%s\n' 'C:\windows\system32\services.exe'
+[ "$(wc -l < "$HOME/looks")" -gt 3 ] || printf '%s\n' 'Z:\sample.exe'
+STUB
+cat > "$proton/proton" <<'STUB'
+#!/bin/sh
+[ "$2" != reg ] || exit 0
+echo "$3 after $(wc -l < "$HOME/looks") looks" >> "$HOME/calls"
+case $3 in
+    '') while [ -f "$HOME/open" ]; do sleep 1; done ;;
+    --quit) [ "$deaf" = yes ] || rm "$HOME/open" ;;
+    /f) rm "$HOME/open" ;;
+esac
+STUB
+chmod +x "$tmp/bin/sleep" "$tmp/bin/ps"
+for deaf in no yes; do
+    export deaf
+    : > "$HOME/looks"
+    : > "$HOME/calls"
+    touch "$HOME/open"
+    launch
+    if [ "$status" != 0 ] || [ -f "$HOME/open" ] || ! grep -Fxq -- '--quit after 5 looks' "$HOME/calls"; then
+        cat "$tmp/err" "$HOME/calls" >&2
+        exit 1
+    fi
+done
+
 # A disappearing process cannot supply a prefix. Never reuse one inherited from the desktop.
 : > "$tmp/proc/123/environ"
 : > "$HOME/calls"
@@ -90,4 +121,41 @@ export STEAM_COMPAT_DATA_PATH="$tmp/unrelated"
 launch
 [ "$status" = 1 ] && [ ! -s "$HOME/calls" ] && [ ! -d "$tmp/unrelated" ] || exit 1
 grep -Fq "Proton prefix" "$tmp/err"
+
+# A game launched in the library: Impulse opens beside it with the play the library wrote down, the folder's `\` too.
+mv "$tmp/proc/123" "$tmp/game"
+printf '%s\0' "STEAM_COMPAT_DATA_PATH=$tmp/compat" SteamGameId=1 > "$tmp/game/environ"
+cat > "$tmp/bin/ps" <<'STUB'
+#!/bin/sh
+printf '%s\n' 'Z:\sample.exe'
+STUB
+cat > "$proton/proton" <<'STUB'
+#!/bin/sh
+[ "$2" != reg ] || exit 0
+printf '%s|%s\n' "$3" "${4:-}" >> "$HOME/calls"
+[ "$3" = --library ] || exit 0
+printf 'steam:1\n%s\n' "$written" > "$PWD/Local/Impulse/launch"
+cp -r "$fixture/game" "$fixture/proc/123"
+STUB
+# $1: the play written down; $2: the one Impulse opens beside the game with, if it does.
+library() {
+    export written="$1"
+    : > "$HOME/calls"
+    rm -rf "$tmp/proc/123"
+    launch
+    { echo '--library|'; [ -z "$2" ] || printf '%s\n' "--beside|$2"; } > "$tmp/expected"
+    if [ "$status" != 0 ] || ! cmp -s "$tmp/expected" "$HOME/calls" || [ -f "$data/Local/Impulse/launch" ]; then
+        cat "$tmp/err" "$HOME/calls" >&2
+        echo "expected Impulse beside the game with: $2" >&2
+        exit 1
+    fi
+}
+id='store:steam:1@z:\steam\steamapps\common\the game'
+library "$id" "$id"
+library "alone $id" "alone $id"
+# The game only, and a play with no trainer as an older Impulse wrote it.
+library '' ''
+# Steam started it with the tool: that Impulse is there already, and knows the play by itself.
+printf '%s\0' python3 "$proton/proton" waitforexitandrun "$data/Impulse.exe" --game sample.exe > "$tmp/game/cmdline"
+library "alone $id" ''
 echo "impulse-proton desktop starts passed"

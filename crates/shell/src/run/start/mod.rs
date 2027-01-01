@@ -1,5 +1,6 @@
 //! Only the first attempt can launch. Later attempts get the pinned process, never a discovery request.
 
+mod alone;
 mod blocked;
 mod elevation;
 mod process;
@@ -19,18 +20,21 @@ use crate::ui::{
     key,
     text::{app_text, text},
 };
+pub use alone::Solo;
+pub(super) use alone::{Alone, Opening};
 pub use blocked::Blocked;
-pub use elevation::{Elevation, HandOver, Hosted, Pending};
+pub use elevation::{Elevation, HandOver, Hosted, Intent, Pending};
 pub use process::process_items;
 pub(super) use process::{Programs, process_menu};
 pub(super) use resume::Resume;
-pub(super) use seen::Seen;
+pub(super) use seen::{Presence, Seen};
 
 impl Runs {
     pub fn start(&mut self, game: GameId, cx: &mut Context<Self>) {
         self.try_start(&game, cx);
     }
 
+    /// `false`: it cannot start yet. A failure it shows is `true`: nothing is left to wait for.
     pub(super) fn try_start(&mut self, game: &GameId, cx: &mut Context<Self>) -> bool {
         let library = self.library.read(cx);
         let Some(listed) = library.game(game).filter(|_| library.open_id() == Some(game)) else { return false };
@@ -41,7 +45,7 @@ impl Runs {
         let Some(offer) = listed.offer() else { return false };
         let Some(site) = listed.target() else { return false };
         if self.outside.is_some() {
-            return self.hand_over(game, &site, true, cx);
+            return self.hand_over(game, &site, Intent::Trainer, cx);
         }
         let site = Site { under_way: self.hosted.contains(game), ..site };
         let game = game.clone();

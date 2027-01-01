@@ -1,6 +1,6 @@
 //! A game's interactive map: tiles, pins and how the game's coordinates lie on it.
 
-use crate::{Ref, Text};
+use crate::{Frame, Ref, Text};
 
 /// A map a source has for a game, before it is opened.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +19,7 @@ pub struct Point {
     pub y: f64,
 }
 
+#[derive(Clone)]
 pub struct Map {
     /// Never empty: the first shows until the user chooses another.
     pub tile_sets: Vec<TileSet>,
@@ -28,8 +29,11 @@ pub struct Map {
     pub pins: Vec<Pin>,
     pub regions: Vec<Region>,
     pub labels: Vec<Label>,
+    pub places: Places,
     /// `None`: the map cannot place the player.
     pub frame: Option<Frame>,
+    /// Whose camera the user tied it by, the same on every PC. `None`: nobody had to, its positions are those of its one game.
+    pub tied_to: Option<String>,
     /// The trainer moves the player to a pin's `position`; to a plane point only with a `frame`.
     pub teleport: bool,
     /// Still being worked on: pins may be missing or move.
@@ -37,6 +41,16 @@ pub struct Map {
 }
 
 impl Map {
+    /// It places the player, now or once the game's camera is found.
+    pub fn finds_player(&self) -> bool {
+        self.frame.is_some() || self.places == Places::Camera
+    }
+
+    /// Nothing says where in the game any of it is.
+    pub fn untied(&self) -> bool {
+        !self.finds_player() && self.pins.iter().all(|pin| pin.position.is_none())
+    }
+
     /// The tile set `chosen`, else the first, with its index.
     pub fn tile_set(&self, chosen: Option<&str>) -> (usize, &TileSet) {
         let index = chosen.and_then(|id| self.tile_sets.iter().position(|set| set.id == id)).unwrap_or(0);
@@ -44,8 +58,16 @@ impl Map {
     }
 }
 
+/// Whose coordinates the map's `frame` and `position`s are in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Places {
+    /// The trainer's; the game's camera may tell them otherwise.
+    Trainer,
+    Camera,
+}
+
 /// One look of the map's ground: satellite, drawn, a season.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct TileSet {
     /// Stable across revisions: the user's choice refers to it.
     pub id: String,
@@ -53,10 +75,10 @@ pub struct TileSet {
     pub tiles: Tiles,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Tiles {
-    /// A URL with `{z}`, `{x}` and `{y}`.
-    pub template: String,
+    /// A URL with `{z}`, `{x}` and `{y}`; `None`: no picture, a grid as deep as the levels say.
+    pub template: Option<String>,
     /// Rows count from the bottom.
     pub flipped: bool,
     /// Pixels along a tile's side.
@@ -76,7 +98,8 @@ impl Tiles {
     /// `column` and `row` count from the top left, below `2^zoom`.
     pub fn url(&self, zoom: u8, column: u32, row: u32) -> String {
         let row = if self.flipped { (1u32 << zoom) - 1 - row } else { row };
-        self.template.replace("{z}", &zoom.to_string()).replace("{x}", &column.to_string()).replace("{y}", &row.to_string())
+        let template = self.template.as_deref().unwrap_or_default();
+        template.replace("{z}", &zoom.to_string()).replace("{x}", &column.to_string()).replace("{y}", &row.to_string())
     }
 
     /// Whether the tile is one to ask for: its level is served and it meets the bounds.
@@ -86,10 +109,11 @@ impl Tiles {
             let (left, top) = (f64::from(column) / count, f64::from(row) / count);
             left < high.x && left + 1. / count > low.x && top < high.y && top + 1. / count > low.y
         };
-        (self.min_zoom..=self.max_zoom).contains(&zoom) && self.bounds.is_none_or(meets)
+        self.template.is_some() && (self.min_zoom..=self.max_zoom).contains(&zoom) && self.bounds.is_none_or(meets)
     }
 }
 
+#[derive(Clone)]
 pub struct Category {
     /// Stable across revisions; empty when the source gives none, and then no group of the user's goes in it.
     pub id: String,
@@ -100,6 +124,7 @@ pub struct Category {
     pub groups: Vec<Group>,
 }
 
+#[derive(Clone)]
 pub struct Group {
     /// Stable across revisions of the map.
     pub id: String,
@@ -139,6 +164,7 @@ pub struct Picture {
     pub full: String,
 }
 
+#[derive(Clone)]
 pub struct Pin {
     /// Stable across revisions of the map.
     pub id: String,
@@ -155,6 +181,7 @@ pub struct Pin {
     pub level: Option<Level>,
 }
 
+#[derive(Clone)]
 pub struct Region {
     /// Stable across revisions: the user's state refers to it.
     pub id: String,
@@ -167,6 +194,7 @@ pub struct Region {
     pub zoom: (f32, f32),
 }
 
+#[derive(Clone)]
 pub struct Label {
     pub text: String,
     pub color: u32,
@@ -197,50 +225,20 @@ pub struct AccountPin {
     pub found: bool,
 }
 
-/// How the game's coordinates lie on the map plane.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Frame {
-    /// The game axes that run along the plane's x, along its y, and up: a permutation of 0, 1, 2.
-    pub axes: [usize; 3],
-    /// Where the game's zero lies.
-    pub origin: Point,
-    /// Plane units per game unit along x and y; never zero.
-    pub scale: (f64, f64),
-}
-
-impl Frame {
-    pub fn to_map(&self, position: [f64; 3]) -> Point {
-        Point { x: self.origin.x + position[self.axes[0]] * self.scale.0, y: self.origin.y + position[self.axes[1]] * self.scale.1 }
-    }
-
-    /// `height` is the game's up coordinate, which the plane does not hold.
-    pub fn to_game(&self, at: Point, height: f64) -> [f64; 3] {
-        let mut position = [0.; 3];
-        position[self.axes[0]] = (at.x - self.origin.x) / self.scale.0;
-        position[self.axes[1]] = (at.y - self.origin.y) / self.scale.1;
-        position[self.axes[2]] = height;
-        position
-    }
-
-    pub fn height(&self, position: [f64; 3]) -> f64 {
-        position[self.axes[2]]
-    }
-
-    /// `position`, `by` game units higher.
-    pub fn raised(&self, mut position: [f64; 3], by: f64) -> [f64; 3] {
-        position[self.axes[2]] += by;
-        position
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn tile_urls_follow_the_template_and_the_row_order() {
-        let mut tiles =
-            Tiles { template: "https://cdn/{z}/{y}/{x}.webp".into(), flipped: false, size: 256, min_zoom: 0, max_zoom: 8, bounds: None };
+        let mut tiles = Tiles {
+            template: Some("https://cdn/{z}/{y}/{x}.webp".into()),
+            flipped: false,
+            size: 256,
+            min_zoom: 0,
+            max_zoom: 8,
+            bounds: None,
+        };
         assert_eq!(tiles.url(3, 5, 1), "https://cdn/3/1/5.webp");
         tiles.flipped = true;
         assert_eq!(tiles.url(3, 5, 1), "https://cdn/3/6/5.webp");
@@ -251,11 +249,12 @@ mod tests {
     fn tiles_are_asked_within_the_levels_and_the_bounds() {
         let at = |x, y| Point { x, y };
         let bounds = Some([at(0.25, 0.5), at(0.5, 0.75)]);
-        let tiles = Tiles { template: String::new(), flipped: false, size: 256, min_zoom: 1, max_zoom: 3, bounds };
+        let tiles = Tiles { template: Some(String::new()), flipped: false, size: 256, min_zoom: 1, max_zoom: 3, bounds };
         assert!(!tiles.covers(0, 0, 0) && !tiles.covers(4, 5, 9), "levels the provider does not serve");
         assert!(tiles.covers(1, 0, 1) && tiles.covers(2, 1, 2));
         // The right and bottom edges are outside.
         assert!(!tiles.covers(2, 2, 2) && !tiles.covers(2, 1, 3) && !tiles.covers(2, 0, 2));
+        assert!(!Tiles { template: None, ..tiles }.covers(1, 0, 1), "a grid");
         assert!(Tiles { bounds: None, ..tiles }.covers(3, 7, 0));
     }
 
@@ -264,7 +263,7 @@ mod tests {
         let set = |id: &str| TileSet {
             id: id.into(),
             name: Text::Plain(id.into()),
-            tiles: Tiles { template: String::new(), flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None },
+            tiles: Tiles { template: None, flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None },
         };
         let map = Map {
             tile_sets: vec![set("sat"), set("drawn")],
@@ -273,22 +272,13 @@ mod tests {
             pins: Vec::new(),
             regions: Vec::new(),
             labels: Vec::new(),
+            places: Places::Trainer,
             frame: None,
+            tied_to: None,
             teleport: false,
             unfinished: false,
         };
         assert_eq!(map.tile_set(Some("drawn")).0, 1);
         assert_eq!((map.tile_set(Some("gone")).0, map.tile_set(None).0), (0, 0));
-    }
-
-    #[test]
-    fn a_frame_maps_both_ways_through_swapped_axes() {
-        let frame = Frame { axes: [2, 0, 1], origin: Point { x: 0.5, y: 0.25 }, scale: (0.001, -0.002) };
-        let position = [40., 7., -100.];
-        let at = frame.to_map(position);
-        assert!((at.x - 0.4).abs() < 1e-12 && (at.y - 0.17).abs() < 1e-12, "{at:?}");
-        assert_eq!(frame.height(position), 7.);
-        let back = frame.to_game(at, 7.);
-        assert!(back.iter().zip(position).all(|(got, want)| (got - want).abs() < 1e-9), "{back:?}");
     }
 }

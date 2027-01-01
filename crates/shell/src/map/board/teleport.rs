@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use client::map::{Destination, Place};
-use gpui_kit::{Context, Task};
+use gpui_kit::{App, Context, Task};
 use i18n::Key;
-use model::{Map, Point};
+use model::{Map, Places, Point};
 
 use super::{Board, BoardEvent};
 use crate::{Load, ui::key};
@@ -38,14 +38,14 @@ impl Board {
         }
     }
 
-    /// Whether the trainer places the player on `map`, running or not: what needs it shows, off until a run.
+    /// Whether the player is placed on `map`, running or not: what needs it shows, off until a run.
     pub fn tracks(&self, map: &Map) -> bool {
-        self.abilities().location && map.frame.is_some()
+        map.places == Places::Camera || map.frame.is_some() && self.abilities().location
     }
 
-    /// Whether the trainer teleports on `map`, running or not.
+    /// Whether the trainer teleports on `map`, running or not: only to places told as it tells them.
     pub fn teleports(&self, map: &Map) -> bool {
-        self.abilities().teleport && map.teleport
+        self.abilities().teleport && map.teleport && map.places == Places::Trainer
     }
 
     /// Whether TELEPORT HEIGHT raises a teleport on `map`: only a frame names the up axis.
@@ -55,7 +55,8 @@ impl Board {
 
     /// A run's own, the minimap's board knowing no other.
     pub(super) fn abilities(&self) -> Abilities {
-        self.run.as_ref().map_or(self.abilities, |run| Abilities { location: run.tracker.is_some(), teleport: run.teleport })
+        let Some(run) = &self.run else { return self.abilities };
+        Abilities { location: run.location_tracker().is_some(), teleport: run.trainer.as_ref().is_some_and(|trainer| trainer.teleport) }
     }
 
     /// Whether the open game runs: what tracking or a teleport needs works only then.
@@ -78,10 +79,11 @@ impl Board {
         self.running() && self.teleports(map)
     }
 
-    /// Where the player is or was last, its height told: what a plane point takes its own from. At 0, one never told, the
-    /// player could land under the ground.
+    /// Where the player is or was last, its height told: what a plane point takes its own from. At 0, one never told, or at
+    /// the camera's, the player could land under the ground.
     fn grounded(&self) -> Option<[f64; 3]> {
-        self.player.filter(|fix| fix.height).map(|fix| fix.position)
+        let camera = self.run.as_ref().is_some_and(|run| run.trainer_tracker().is_none());
+        self.player.filter(|fix| fix.height && !camera).map(|fix| fix.position)
     }
 
     /// Whether the player can be moved to a plane point.
@@ -96,7 +98,7 @@ impl Board {
 
     /// Moves the player to `at` on the plane, at the height the player is at now.
     pub fn teleport_to_plane(&mut self, at: Point, cx: &mut Context<Self>) {
-        self.move_player(Destination::Plane(at), self.grounded(), || true, cx).detach();
+        self.move_player(self.landing(Destination::Plane(at), self.grounded()), || true, cx).detach();
     }
 
     /// Whether the player can be moved to `place` now: one with its own position needs no fix of the player.
@@ -112,7 +114,24 @@ impl Board {
     /// Moves the player to `place`: to its own position, else to its point at the height the player is at now.
     pub fn teleport_to(&mut self, place: &Place, cx: &mut Context<Self>) {
         let Some(to) = self.map.ready().and_then(|map| place.destination(map, &self.saved)) else { return };
-        self.move_player(to, self.grounded(), || true, cx).detach();
+        self.move_player(self.landing(to, self.grounded()), || true, cx).detach();
+    }
+
+    /// The live board can be dormant while world pins hold a tracker lease. Never borrow the camera's height.
+    pub(in crate::map) fn live_landing(&self, place: &Place, cx: &App) -> Option<[f64; 3]> {
+        let map = self.map.ready()?;
+        let destination = place.destination(map, &self.saved)?;
+        let player = if matches!(destination, Destination::Plane(_)) {
+            let tracker = self.run.as_ref()?.trainer_tracker()?.read(cx);
+            tracker.current_position()
+        } else {
+            None
+        };
+        self.landing(destination, player)
+    }
+
+    pub(in crate::map) fn teleport_live(&mut self, place: &Place, cx: &mut Context<Self>) {
+        self.move_player(self.live_landing(place, cx), || true, cx).detach();
     }
 
     /// T: to the open card's place, as its TELEPORT would.
@@ -130,7 +149,7 @@ impl Board {
         cx: &mut Context<Self>,
     ) -> Option<Task<bool>> {
         let to = place.destination(self.map.ready()?, &self.saved)?;
-        Some(self.move_player(to, self.standing(), valid, cx))
+        Some(self.move_player(self.landing(to, self.grounded().filter(|_| self.fixed)), valid, cx))
     }
 
     /// Where in the game a move to `destination` puts the player, a plane point at the height of `player`; `None` when the
@@ -148,19 +167,14 @@ impl Board {
         to.into_iter().all(f64::is_finite).then_some(to)
     }
 
-    fn move_player(
-        &mut self,
-        destination: Destination,
-        player: Option<[f64; 3]>,
-        valid: impl Fn() -> bool + Sync + 'static,
-        cx: &mut Context<Self>,
-    ) -> Task<bool> {
-        let (Some(run), Some(to)) = (&self.run, self.landing(destination, player)) else { return Task::ready(false) };
+    fn move_player(&mut self, to: Option<[f64; 3]>, valid: impl Fn() -> bool + Sync + 'static, cx: &mut Context<Self>) -> Task<bool> {
+        let trainer = self.run.as_ref().and_then(|run| run.trainer.as_ref());
+        let (Some(trainer), Some(to)) = (trainer, to) else { return Task::ready(false) };
         let generation = Arc::downgrade(&self.run_id);
         let valid = move || generation.upgrade().is_some() && valid();
-        let session = run.session.clone();
+        let session = trainer.session.clone();
         // The tracker's, fresher than this board's while another board asks for fixes.
-        let from = run.tracker.as_ref().and_then(|tracker| tracker.read(cx).last()).filter(|fix| fix.height).map(|fix| fix.position);
+        let from = trainer.tracker.as_ref().and_then(|tracker| tracker.read(cx).last()).filter(|fix| fix.height).map(|fix| fix.position);
         self.note = None;
         cx.notify();
         cx.spawn(async move |board, cx| {
@@ -173,7 +187,12 @@ impl Board {
             }
             board
                 .update(cx, |board, cx| {
-                    if !board.run.as_ref().is_some_and(|run| Arc::ptr_eq(&run.session, &session)) {
+                    if !board
+                        .run
+                        .as_ref()
+                        .and_then(|run| run.trainer.as_ref())
+                        .is_some_and(|trainer| Arc::ptr_eq(&trainer.session, &session))
+                    {
                         return false;
                     }
                     let ok = moved.is_ok();

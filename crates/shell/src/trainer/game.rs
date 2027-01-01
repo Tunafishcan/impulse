@@ -1,5 +1,5 @@
 //! What the user keeps about a game itself (`GameProfile`): the star, whether it is hidden, the map's teleport height,
-//! its overlay mode and hotkeys switch.
+//! where PIN THERE aims, its overlay mode and hotkeys switch.
 
 use client::{
     library::GameId,
@@ -34,6 +34,18 @@ impl Trainers {
         lift
     }
 
+    /// How far above the middle PIN THERE aims in the game.
+    pub fn set_aim(&mut self, game: &GameId, aim: u8, cx: &mut Context<Self>) {
+        self.profiles.edit_game(game, |profile| profile.aim = (aim != 0).then_some(aim));
+        cx.notify();
+    }
+
+    /// How far the game's camera hangs behind the player.
+    pub fn set_behind(&mut self, game: &GameId, behind: u8, cx: &mut Context<Self>) {
+        self.profiles.edit_game(game, |profile| profile.behind = (behind != 0).then_some(behind));
+        cx.notify();
+    }
+
     /// The map the user picked among the game's: they open on it from now on.
     pub fn set_map(&mut self, game: &GameId, map: &Ref) {
         if self.profiles.game(game).map().as_ref() != Some(map) {
@@ -45,6 +57,12 @@ impl Trainers {
     pub fn set_overlay(&mut self, game: &GameId, mode: Option<OverlayMode>, cx: &mut Context<Self>) {
         self.profiles.edit_game(game, |profile| profile.set_overlay(mode));
         self.changed(game, cx);
+    }
+
+    /// The user was warned of its anti-cheat and plays on.
+    pub fn accept_risk(&mut self, game: &GameId, cx: &mut Context<Self>) {
+        self.profiles.edit_game(game, |profile| profile.at_own_risk = true);
+        cx.notify();
     }
 
     /// The game's own hotkeys switch; `None`: the app's.

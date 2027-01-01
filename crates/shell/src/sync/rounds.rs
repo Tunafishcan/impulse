@@ -2,14 +2,12 @@
 
 use std::time::{Duration, Instant};
 
-use blocking::unblock;
 use client::{
-    map::state,
     storage::Stored,
-    sync::{self, Cursor, Held, Report, Step},
+    sync::{self, Cursor, Held, Local, Report, Step},
 };
 use gpui_kit::{App, Context, Task};
-use model::{Failure, FailureKind, Ref};
+use model::{Failure, FailureKind};
 
 use super::{FilesCame, Health, Syncer};
 
@@ -129,10 +127,10 @@ impl Syncer {
         let rounds = &mut self.rounds;
         (rounds.running, rounds.progress, rounds.due, rounds._timer) = (true, None, None, None);
         let mut cursor = rounds.cursor.take().unwrap_or_else(|| Cursor::open(&self.paths, &email));
-        let media = self.media(cx).then(|| self.paths.map_media());
         // Taken as the round starts: switched off meanwhile, the round still carries them.
+        let local = Local { paths: self.paths.clone(), media: self.media(cx) };
         let hotkeys = self.keys(cx).then(|| self.hotkeys.downgrade());
-        let (store, maps, paths, era) = (self.store.clone(), self.maps.downgrade(), self.paths.clone(), self.era);
+        let (store, maps, era) = (self.store.clone(), self.maps.downgrade(), self.era);
         self.rounds.round = Some(cx.spawn(async move |sync, cx| {
             let (mut ui, shown) = (cx.clone(), sync.clone());
             let step = |step| {
@@ -143,24 +141,15 @@ impl Syncer {
                     })
                     .ok();
             };
-            let mut keys_cx = cx.clone();
+            let (mut own_cx, mut keys_cx) = (cx.clone(), cx.clone());
+            let own = async |documents: Vec<Vec<u8>>| maps.update(&mut own_cx, |maps, cx| maps.merge_own(&documents, cx))?;
             let keys = hotkeys.map(|hotkeys| {
                 async move |documents: Vec<Vec<u8>>| hotkeys.update(&mut keys_cx, |hotkeys, cx| hotkeys.merge(&documents, cx))?
             });
-            let outcome = match unblock(move || state::known(&paths)).await {
-                Ok(known) => {
-                    let local: Vec<Ref> = known.into_iter().map(|known| known.id).collect();
-                    sync::cycle(&*store, &mut cursor, &local, media, keys, step, async |id, documents| {
-                        maps.update(cx, |maps, cx| maps.merge(id, documents, cx))?.await
-                    })
-                    .await
-                }
-                // A map left out would leave this PC's bundle too.
-                Err(e) => {
-                    log::warn!("the maps' folders not read: {e}");
-                    Err(Failure::new(FailureKind::Internal))
-                }
-            };
+            let outcome = sync::cycle(&*store, &mut cursor, local, own, keys, step, async |id, documents| {
+                maps.update(cx, |maps, cx| maps.merge(id, documents, cx))?.await
+            })
+            .await;
             sync.update(cx, |sync, cx| sync.finished(era, cursor, outcome, cx)).ok();
         }));
         cx.notify();

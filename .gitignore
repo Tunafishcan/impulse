@@ -1,5 +1,6 @@
 /target
-/docs/
+/docs/*
+!/docs/wiki/
 /plugins/mapgenie/
 /poc
 # Signing keys live in secrets only.

@@ -96,9 +96,10 @@ export function valuesOf(state: State): Values | null {
     return state.values?.sheet === state.trainer?.sheet ? state.values : null;
 }
 
-/** Kept through a new sheet of the same trainer: its views come one by one. A command names the sheet they came with. */
+/** Only the shown sheet's: a member is a row index of the sheet it names. */
 export function collectionsOf({ collections, trainer }: State): Collections | null {
-    return collections && collections.profile === trainer?.profile ? collections : null;
+    if (!collections || collections.sheet !== trainer?.sheet) return null;
+    return collections.profile === trainer.profile ? collections : null;
 }
 
 export function runOf({ run, trainer }: State): Run | null {

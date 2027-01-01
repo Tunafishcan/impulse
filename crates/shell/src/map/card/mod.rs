@@ -141,6 +141,8 @@ impl Card {
                 (self.confirm, self.clip) = (None, None);
                 self.details = Details::of(board.read(cx), cx);
                 self.stale.extend(self.images.clear());
+                // A mended tie changes a drawn pin's coordinates: the old ones, left here, would move it as the card closes.
+                self.fill_axes(window, cx);
             }
             BoardEvent::Selected => {
                 self.form.dismiss(window, cx);

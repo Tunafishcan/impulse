@@ -1,10 +1,19 @@
 name: Release
 
 # A tag v1.2.3 publishes a release, v1.2.3-pre a pre-release: Impulse's updater tells them by that suffix.
+# A tag reads only master's caches, so master builds too, with nothing published, when the dependencies change.
 on:
   push:
     tags:
       - 'v*'
+    branches: [ master ]
+    # Not looked at for a tag.
+    paths:
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/config.toml'
+      - '.github/actions/**'
+      - '.github/workflows/release.yml'
 
 jobs:
   release:
@@ -28,6 +37,7 @@ jobs:
       - uses: ./impulse/.github/actions/impulse-overlay
 
       - name: Check the tag and take its notes
+        if: github.ref_type == 'tag'
         shell: pwsh
         run: ./scripts/release-notes.ps1 -Tag $env:GITHUB_REF_NAME -Output release-notes.md
 
@@ -45,8 +55,13 @@ jobs:
         shell: pwsh
         run: ./scripts/panel.ps1
 
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: impulse
+          save-if: ${{ github.ref == 'refs/heads/master' }}
+
       - name: Test
-        run: cargo test --quiet -p checks -p updater
+        run: cargo test --quiet -p checks -p updater -p wiki
 
       - name: Build
         env:
@@ -59,6 +74,7 @@ jobs:
           cargo build --release
 
       - name: Publish
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,6 +90,7 @@ jobs:
   # A release made with GITHUB_TOKEN triggers no other workflow, so the Discord post lives here.
   discord:
     needs: release
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read

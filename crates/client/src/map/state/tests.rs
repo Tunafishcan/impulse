@@ -8,7 +8,7 @@ use super::*;
 use crate::storage::temp_paths;
 
 pub(crate) fn map() -> Map {
-    let tiles = Tiles { template: String::new(), flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None };
+    let tiles = Tiles { template: None, flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None };
     let group = Group { id: "g".to_owned(), name: String::new(), icon: None };
     Map {
         tile_sets: vec![TileSet { id: String::new(), name: Text::Plain(String::new()), tiles }],
@@ -18,9 +18,16 @@ pub(crate) fn map() -> Map {
         regions: Vec::new(),
         labels: Vec::new(),
         frame: None,
+        places: model::Places::Trainer,
+        tied_to: None,
         teleport: false,
         unfinished: false,
     }
+}
+
+pub(crate) fn tied(game: &str, x: f64) -> Map {
+    let frame = Frame::straight([0, 1, 2], Point { x, y: 0.5 }, (1. / 1024., 1. / 1024.));
+    Map { places: model::Places::Camera, frame: Some(frame), tied_to: Some(game.into()), ..map() }
 }
 
 /// A plain pin of the map's one group, in the middle.
@@ -76,7 +83,7 @@ fn state_survives_a_round_trip_and_a_delete_leaves_a_tombstone() {
     saved.toggle_found("p2");
     saved.toggle_found("p2");
     saved.view_mut().camera = Some((0.5, 0.25, 4096.));
-    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some([1., 2., 3.]), String::new(), None);
+    let kept = saved.add_pin(Point { x: 0.5, y: 0.5 }, Some((&map(), [1., 2., 3.])), String::new(), None);
     let gone = saved.add_pin(Point { x: 0.1, y: 0.1 }, None, String::new(), None);
     saved.edit_pin(&kept, PinEdit::Name("Camp".to_owned()));
     saved.delete_pin(&gone);
@@ -85,7 +92,8 @@ fn state_survives_a_round_trip_and_a_delete_leaves_a_tombstone() {
     assert!(Saved::load(&paths, &id("../ab"), &map()).pins().next().is_none());
     let back = Saved::load(&paths, &id("../aB"), &map());
     assert_eq!((back.found("p1"), back.found("p2"), back.view().camera), (true, false, Some((0.5, 0.25, 4096.))));
-    let pins: Vec<_> = back.pins().map(|pin| (pin.name.as_str(), pin.position)).collect();
+    let source = map();
+    let pins: Vec<_> = back.pins().map(|pin| (pin.name.as_str(), pin.position_on(&source))).collect();
     assert_eq!(pins, [("Camp", Some([1., 2., 3.]))]);
     assert!(back.mine.pins.iter().any(|pin| pin.id == gone && pin.deleted && pin.updated > pin.created));
 }
@@ -187,14 +195,18 @@ fn a_copy_hides_its_original_and_a_move_keeps_the_height() {
     let group = Some(Link::Map("g".to_owned()));
     assert_eq!((pin.name.as_str(), pin.description.as_str(), &pin.group, pin.stands_for()), ("Chest", "gold", &group, Some("chest")));
 
-    let frame = Frame { axes: [0, 2, 1], origin: Point { x: 0., y: 0. }, scale: (0.025, 0.025) };
-    saved.move_pin(&copy, Point { x: 0.5, y: 0.75 }, Some(&frame));
-    assert_eq!(saved.pin(&copy).unwrap().position, Some([20., 7., 30.]));
-    saved.place_pin(&copy, [1., 2., 3.], &frame);
+    let frame = Frame::straight([0, 2, 1], Point { x: 0., y: 0. }, (0.025, 0.025));
     let placed = frame.to_map([1., 2., 3.]);
-    assert_eq!((saved.pin(&copy).unwrap().at, saved.pin(&copy).unwrap().position), ((placed.x, placed.y), Some([1., 2., 3.])));
-    saved.move_pin(&copy, Point { x: 0.1, y: 0.1 }, None);
-    assert_eq!((saved.pin(&copy).unwrap().at, saved.pin(&copy).unwrap().position), ((0.1, 0.1), None));
+    let framed = Map { frame: Some(frame), ..map.clone() };
+    saved.move_pin(&copy, Point { x: 0.5, y: 0.75 }, &framed);
+    assert_eq!(saved.pin(&copy).unwrap().position_on(&framed), Some([20., 7., 30.]));
+    saved.place_pin(&copy, [1., 2., 3.], &framed);
+    let pin = saved.pin(&copy).unwrap();
+    assert_eq!((pin.drawn_on(&framed), pin.position_on(&framed)), (placed, Some([1., 2., 3.])));
+    let at = Point { x: 0.1, y: 0.1 };
+    saved.move_pin(&copy, at, &map);
+    let pin = saved.pin(&copy).unwrap();
+    assert_eq!((pin.drawn_on(&map), pin.position_on(&map)), (at, None));
     saved.flush();
     let mut back = Saved::load(&paths, &id("m"), &map);
     assert!(back.hidden("chest") && back.hidden("gone") && back.pin(&copy).unwrap().stands_for() == Some("chest"));
@@ -382,7 +394,7 @@ fn pin_slots_follow_the_first_live_copy_and_do_not_change_an_older_snapshot() {
 
 #[test]
 fn an_import_adds_found_and_the_accounts_pins_once_and_never_unmarks() {
-    let frame = Frame { axes: [0, 2, 1], origin: Point { x: 0.5, y: 0.5 }, scale: (0.001, 0.001) };
+    let frame = Frame::straight([0, 2, 1], Point { x: 0.5, y: 0.5 }, (0.001, 0.001));
     let map = Map { pins: vec![pin("a"), pin("b")], frame: Some(frame), ..map() };
     let account_pin = |id: &str, at: Option<Point>, position: Option<[f64; 3]>| model::AccountPin {
         id: id.to_owned(),
@@ -407,7 +419,7 @@ fn an_import_adds_found_and_the_accounts_pins_once_and_never_unmarks() {
     assert_eq!(saved.import(&map, &account), Imported { found: 3, added: 2, updated: 0 });
     assert!(saved.found("a") && saved.found("b") && !saved.found("junk"), "a union of the map's pins only");
     let game = saved.pins().find(|pin| pin.name == "game").unwrap();
-    assert_eq!((game.at, game.position), ((0.6, 0.3), Some([100., 5., -200.])));
+    assert_eq!((game.at, game.position_on(&map)), ((0.6, 0.3), Some([100., 5., -200.])));
     assert!(saved.view().pins_shown() && saved.pins().all(|pin| saved.found_mine(pin)));
 
     let flat = saved.pins().find(|pin| pin.name == "flat").unwrap().id.clone();

@@ -3,12 +3,12 @@
 
 use std::{collections::BTreeSet, mem, sync::Arc};
 
-use model::{Engine, EngineId, Launch};
+use model::{Capabilities, Engine, EngineId, Launch};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Capabilities, Registry,
+    Registry,
     run::{self, Denied},
     storage::{Paths, Stored},
 };
@@ -153,7 +153,7 @@ impl Engines {
         for (id, retire) in leaving {
             // Unregistered first: nothing new reaches it while what outlives it ends.
             if let Some(slot) = self.here().find(|slot| slot.engine.id == id) {
-                drop(self.registry.remove(&slot.engine.source));
+                self.registry.remove(&slot.engine.source);
             }
             if let Some(retire) = retire {
                 retire();

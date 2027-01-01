@@ -29,9 +29,8 @@ function submit(): void {
             :maxlength="control.bytes ? undefined : (control.size ?? undefined)"
             :aria-label="name"
             :disabled
-            size="lg"
             class="flex-1"
             @submit="submit" />
-        <TwButton tone="accent" size="lg" :label="t('panel-control-send')" :disabled="disabled || draft === null" @click="submit" />
+        <TwButton tone="accent" size="lg" class="touch-row h-field-md!" :label="t('panel-control-send')" :disabled="disabled || draft === null" @click="submit" />
     </div>
 </template>

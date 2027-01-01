@@ -9,7 +9,8 @@ use crate::{
     map::{Maps, Minimap},
     overlay::{
         Layer,
-        cards::{nearby::NearbyToast, track::TrackStrip},
+        cards::{keys::KeysBar, nearby::NearbyToast, track::TrackStrip, wheel::WheelCard},
+        world::WorldPins,
     },
 };
 
@@ -18,15 +19,26 @@ pub(super) enum Card {
     Nearby(Entity<NearbyToast>),
     Tracking(Entity<TrackStrip>),
     Toasts(Entity<EdgeToasts>),
+    Keys(Entity<KeysBar>),
+    Wheel(Entity<WheelCard>),
 }
 
 impl Card {
-    pub(super) fn new(kind: Kind, maps: Entity<Maps>, layer: Entity<Layer>, rail: Entity<EdgeToasts>, cx: &mut App) -> Self {
+    pub(super) fn new(
+        kind: Kind,
+        maps: Entity<Maps>,
+        layer: Entity<Layer>,
+        rail: Entity<EdgeToasts>,
+        world: Entity<WorldPins>,
+        cx: &mut App,
+    ) -> Self {
         match kind {
             Kind::Minimap => Card::Minimap(cx.new(|cx| Minimap::new(maps.read(cx).live_map().clone(), cx))),
             Kind::Nearby => Card::Nearby(cx.new(|cx| NearbyToast::new(maps, layer, false, cx))),
             Kind::Tracking => Card::Tracking(cx.new(|cx| TrackStrip::new(maps, layer, false, cx))),
             Kind::Toasts => Card::Toasts(rail),
+            Kind::Keys => Card::Keys(cx.new(|cx| KeysBar::new(world, false, cx))),
+            Kind::Wheel => Card::Wheel(cx.new(|cx| WheelCard::new(world, cx))),
         }
     }
 
@@ -34,7 +46,8 @@ impl Card {
         match self {
             Card::Minimap(map) => map.update(cx, |map, cx| map.hide(window, cx)),
             Card::Nearby(toast) => toast.update(cx, |toast, cx| toast.hide(window, cx)),
-            Card::Toasts(_) | Card::Tracking(_) => {}
+            Card::Keys(bar) => bar.update(cx, |bar, _| bar.hide(window)),
+            Card::Toasts(_) | Card::Tracking(_) | Card::Wheel(_) => {}
         }
     }
 }
@@ -46,6 +59,8 @@ impl Render for Card {
             Card::Nearby(toast) => div().size_full().child(toast.clone()),
             Card::Tracking(strip) => div().size_full().child(strip.clone()),
             Card::Toasts(rail) => div().size_full().child(rail.clone()),
+            Card::Keys(bar) => div().size_full().child(bar.clone()),
+            Card::Wheel(wheel) => div().size_full().child(wheel.clone()),
         }
     }
 }

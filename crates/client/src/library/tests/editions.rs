@@ -349,11 +349,12 @@ fn an_executable_of_a_copy_with_one_edition_brings_its_record_and_outlives_anoth
 fn a_game_added_again_by_another_edition_is_the_same_one_with_each_ones_table() {
     let all = trilogy();
     let (one, two) = (r"D:\copy\Game\ME1\One.exe", r"D:\copy\Game\ME2\Two.exe");
-    let id = sources::added(&all, 1, Path::new(two));
-    assert_eq!((&id, &id), (&sources::added(&all, 0, Path::new(one)), &GameId::exe(Path::new(one))));
-    assert_eq!(sources::added(&all, 1, Path::new(one)), id, "the record picked was another edition's");
+    let (id, record) = sources::added(&all, 1, Path::new(two));
+    assert_eq!(record, all[1].id);
+    assert_eq!((&id, &id), (&sources::added(&all, 0, Path::new(one)).0, &GameId::exe(Path::new(one))));
+    assert_eq!(sources::added(&all, 1, Path::new(one)), (id.clone(), all[0].id.clone()), "the record picked was another edition's");
     let launcher = Path::new(r"D:\copy\Launcher.exe");
-    assert_eq!(sources::added(&all, 1, launcher), GameId::exe(launcher));
+    assert_eq!(sources::added(&all, 1, launcher).0, GameId::exe(launcher));
 
     let add = |case: &mut Case, exe: &str, ids: &[usize]| {
         let pick = Pick { key: id.clone(), record: Some(all[ids[0]].id.clone()), found: Some(picked(&all, exe, ids)), used: true };
@@ -385,7 +386,7 @@ fn a_game_added_again_by_another_edition_is_the_same_one_with_each_ones_table() 
 fn an_ordinary_game_added_keeps_its_own_key_and_saves_no_edition() {
     let all = Arc::new(vec![part("wand:1", None, "a.exe", &[5]), part("wand:2", None, "b.exe", &[6])]);
     let exe = r"D:\copy\b.exe";
-    assert_eq!(sources::added(&all, 1, Path::new(exe)), GameId::exe(Path::new(exe)));
+    assert_eq!(sources::added(&all, 1, Path::new(exe)).0, GameId::exe(Path::new(exe)));
     let mut case = Case::new(all.clone(), vec![picked(&all, exe, &[1])]);
     let id = case.game().id.clone();
     assert!(!case.library.added(&id, &mut case.selections) && !case.paths.selection().exists());

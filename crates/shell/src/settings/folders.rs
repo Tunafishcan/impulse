@@ -95,8 +95,8 @@ impl Folders {
     /// Resolved off the UI thread: the path may be a slow network share.
     fn set(&mut self, at: usize, path: PathBuf, chosen: bool, cx: &mut Context<Self>) {
         let row = &mut self.rows[at];
+        let Some(checked) = self.registry.set_folder(&row.folder.id, path) else { return };
         row.edits = row.edits.wrapping_add(1);
-        let checked = self.registry.set_folder(&row.folder.id, path);
         row.checking = true;
         row.check = cx.spawn(async move |folders, cx| {
             let folder = checked.await;

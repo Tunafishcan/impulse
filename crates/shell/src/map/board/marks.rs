@@ -55,11 +55,12 @@ impl Board {
     pub fn add_mark(&mut self, at: Point, position: Option<[f64; 3]>, bring: bool, cx: &mut Context<Self>) -> Rc<str> {
         let name = tf(cx, key::MAP_PIN_NAME_NEW, &[("number", Arg::Num((self.saved.my_pins().count() + 1) as f64))]);
         let group = self.new_pin_group();
+        let map = self.map.ready().cloned();
         let saved = self.content_mut(cx);
         if let Some(group) = &group {
             saved.view_mut().hide(group, false);
         }
-        let id = saved.add_pin(at, position, name.into(), group);
+        let id = saved.add_pin(at, map.as_deref().zip(position), name.into(), group);
         self.edited(cx);
         if self.open {
             self.show_new(id.clone(), bring, cx);
@@ -74,6 +75,30 @@ impl Board {
             return;
         }
         self.content_mut(cx).delete_pin(id);
+        self.mark_deleted(id, cx);
+    }
+
+    pub(in crate::map) fn finish_mark(&mut self, id: &str, position: Option<[f64; 3]>, cx: &mut Context<Self>) -> bool {
+        let Some(map) = self.map.ready().filter(|_| self.saves) else { return false };
+        let next = match self.saved.finish_pin(id, map, position) {
+            Ok(next) => next,
+            Err(error) => {
+                log::warn!("pin not saved: {error:#}");
+                return false;
+            }
+        };
+        self.saved = Rc::new(next);
+        cx.emit(super::MapChange::Content);
+        cx.emit(BoardEvent::Edited);
+        if position.is_some() {
+            self.mark_moved(cx);
+        } else {
+            self.mark_deleted(id, cx);
+        }
+        true
+    }
+
+    fn mark_deleted(&mut self, id: &str, cx: &mut Context<Self>) {
         // Another pin's card, the sidebar's menu deleting this one, stays.
         if self.selected_mark().is_some_and(|open| **open == *id) {
             self.deselect(cx);
@@ -142,23 +167,21 @@ impl Board {
         Some(imported)
     }
 
-    /// Moves the user's pin `id` to `at`; a game position keeps its height.
     pub fn move_mark(&mut self, id: &str, at: Point, cx: &mut Context<Self>) {
-        // A pack's stays where its pack has it.
         let (Load::Ready(map), None) = (&self.map, pack_of(id)) else { return };
         let map = map.clone();
-        self.content_mut(cx).move_pin(id, at, map.frame.as_ref());
-        self.save(cx);
-        cx.emit(BoardEvent::MarkMoved);
-        cx.notify();
+        self.content_mut(cx).move_pin(id, at, &map);
+        self.mark_moved(cx);
     }
 
-    /// Puts `target`'s pin at a typed game `position`, the one way its height changes.
     pub fn place_mark(&mut self, target: &Target, position: [f64; 3], cx: &mut Context<Self>) {
-        let (Load::Ready(map), Some(pin)) = (&self.map, self.target_pin(target)) else { return };
-        let (map, id) = (map.clone(), pin.id.clone());
-        let Some(frame) = &map.frame else { return };
-        self.content_mut(cx).place_pin(&id, position, frame);
+        let Some(map) = self.map.ready().filter(|map| map.frame.is_some()).cloned() else { return };
+        let Some(id) = self.target_pin(target).map(|pin| pin.id.clone()) else { return };
+        self.content_mut(cx).place_pin(&id, position, &map);
+        self.mark_moved(cx);
+    }
+
+    fn mark_moved(&mut self, cx: &mut Context<Self>) {
         self.save(cx);
         cx.emit(BoardEvent::MarkMoved);
         cx.notify();

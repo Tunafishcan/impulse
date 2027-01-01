@@ -15,7 +15,6 @@ use crate::ui::text::t;
 pub enum Fold {
     Color,
     Advanced,
-    /// A surface's details: none of its rows is listed, a flat surface has none.
     Details,
 }
 

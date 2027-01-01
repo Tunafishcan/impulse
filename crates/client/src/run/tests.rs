@@ -108,6 +108,18 @@ fn a_running_game_is_refused_untouched_when_the_run_must_start_it() {
 }
 
 #[test]
+fn a_game_with_no_trainer_is_looked_for_and_not_started_when_it_is_the_users_to_start() {
+    let (install, _) = of_me(&Arc::default(), Origin::Picked(std::env::current_exe().unwrap()), Launch::User, Duration::ZERO);
+    let mut stages = Vec::new();
+    assert!(play(at(install.clone()), Launch::User, |stage| stages.push(stage)).now_or_never().is_none());
+    assert_eq!(stages, [Stage::WaitingForGame]);
+
+    let nowhere = Site { process: Some("no-such-impulse-proc-xyz.exe".into()), ..at(install) };
+    let missing = block_on(play(nowhere, Launch::User, |_| {})).err().unwrap();
+    assert_eq!(missing.kind, FailureKind::ExternalLaunch);
+}
+
+#[test]
 fn cancelling_while_waiting_releases_the_prepared_trainer() {
     let probe = Arc::new(Probe::default());
     let (install, plan) = of_me(&probe, Origin::Picked(std::env::current_exe().unwrap()), Launch::User, Duration::MAX);

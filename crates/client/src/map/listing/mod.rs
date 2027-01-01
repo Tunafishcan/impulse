@@ -239,7 +239,7 @@ impl Listing<'_> {
         }
         let group = group.and_then(|link| self.layers.at(link));
         let marks = self.marks();
-        let away = |at| route::course(frame, player, false, at, None).distance;
+        let away = |at, position| route::course(frame, player, false, at, position).distance;
         let pins = self.map.pins.iter().enumerate().filter(|(index, pin)| {
             !self.saved.found(&pin.id)
                 && match group {
@@ -247,15 +247,15 @@ impl Listing<'_> {
                     None => self.shows(*index),
                 }
         });
-        let pins = pins.map(|(index, pin)| (away(pin.at), Place::Map(index)));
+        let pins = pins.map(|(index, pin)| (away(pin.at, pin.position), Place::Map(index)));
         let mine = self.saved.pins().filter(|pin| {
             !self.saved.found_mine(pin)
                 && match group {
                     Some(group) => self.layers.group_of(pin) == Some(group),
-                    None => marks.shows(pin),
+                    None => marks.shows(self.map, pin),
                 }
         });
-        let mine = mine.map(|pin| (away(plane(pin.at)), Place::Mine(pin.id.clone())));
+        let mine = mine.map(|pin| (away(plane(pin.at), pin.position_on(self.map)), Place::Mine(pin.id.clone())));
         route::next(pins.chain(mine).collect(), current)
     }
 
@@ -264,7 +264,7 @@ impl Listing<'_> {
         let marks = self.marks();
         move |place| match place {
             Place::Map(i) => !self.saved.found(&self.map.pins[*i].id) && self.shows(*i),
-            Place::Mine(id) => self.saved.pin(id).is_some_and(|pin| !self.saved.found_mine(pin) && marks.shows(pin)),
+            Place::Mine(id) => self.saved.pin(id).is_some_and(|pin| !self.saved.found_mine(pin) && marks.shows(self.map, pin)),
         }
     }
 
@@ -313,13 +313,13 @@ impl Marks {
             && (self.view().pins_shown() || pack_of(&pin.id).is_some() || self.layers.group_of(pin).is_some())
     }
 
-    fn passes(&self, pin: &UserPin, found: bool, inspect: bool) -> bool {
-        !filtered(self.view(), found, pin.position.is_some(), self.teleports)
+    fn passes(&self, map: &Map, pin: &UserPin, found: bool, inspect: bool) -> bool {
+        !filtered(self.view(), found, pin.position_on(map).is_some(), self.teleports)
             && (inspect || self.layers.group_of(pin).is_none_or(|at| !self.view().hides(&self.layers.group(at).id)))
     }
 
-    pub(crate) fn shows(&self, pin: &UserPin) -> bool {
-        self.matches(pin) && self.passes(pin, self.saved.found_mine(pin), false)
+    fn shows(&self, map: &Map, pin: &UserPin) -> bool {
+        self.matches(pin) && self.passes(map, pin, self.saved.found_mine(pin), false)
     }
 
     /// Snapshot in paint order before filtering, including packs that may be switched on later.
@@ -328,8 +328,8 @@ impl Marks {
     }
 
     /// The selected mark draws last, regardless of its filters.
-    pub fn order<'a>(&'a self, open: Option<&'a str>) -> impl DoubleEndedIterator<Item = &'a UserPin> {
+    pub fn order<'a>(&'a self, map: &'a Map, open: Option<&'a str>) -> impl DoubleEndedIterator<Item = &'a UserPin> {
         let saved = &self.saved;
-        saved.pins().filter(move |pin| Some(&*pin.id) != open && self.shows(pin)).chain(open.and_then(|id| saved.pin(id)))
+        saved.pins().filter(move |pin| Some(&*pin.id) != open && self.shows(map, pin)).chain(open.and_then(|id| saved.pin(id)))
     }
 }

@@ -166,22 +166,16 @@ fn installs(game: &Game, other: bool, found: &Found, told: bool) -> Vec<Source> 
 
 pub use launchers::shortcut;
 
-/// The record a user who picks `exe` as `games[at]` means: the title's edition it runs.
-pub fn edition<'a>(games: &'a [model::Game], at: usize, exe: &Path) -> &'a model::Game {
-    launchers::edition(&games[at], games, exe)
-}
-
-/// The game `exe` is when added as `games[at]`: one for all the title's editions in its folder, whichever is added, so it
-/// keeps its state.
-pub fn added(games: &[model::Game], at: usize, exe: &Path) -> GameId {
-    let record = edition(games, at, exe);
+/// Editions in the same folder share the first edition's game key but keep their own record.
+pub fn added(games: &[model::Game], at: usize, exe: &Path) -> (GameId, Ref) {
+    let record = launchers::edition(&games[at], games, exe);
     let path = normalize_folder(exe);
     let first = file(record).and_then(|own| {
         let folder = path.strip_suffix(&own).filter(|folder| folder.ends_with('\\'))?;
         let others = games.iter().filter(|other| launchers::apart(record, other)).filter_map(file);
         Some(GameId::exe(Path::new(&format!("{folder}{}", others.chain([own.clone()]).min()?))))
     });
-    first.unwrap_or_else(|| GameId::exe(exe))
+    (first.unwrap_or_else(|| GameId::exe(exe)), record.id.clone())
 }
 
 /// The install of `exe`, picked by the user for `record`: read as the edition it runs (blocking).

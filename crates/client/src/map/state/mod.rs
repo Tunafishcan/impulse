@@ -44,6 +44,11 @@ use self::{
 // The sync's tests merge without a claim; the app goes through `Claim::merge`.
 #[cfg(test)]
 pub(crate) use self::replica::merge_files;
+// The own maps are records too.
+pub(in crate::map) use self::{
+    records::{Record, delete, live, merge_records, record, stamp, tombstone, touch},
+    replica::MAX_STAMP,
+};
 use crate::storage::{Paths, Stored};
 
 /// Colors of the user's own pins, new ones taking the next.

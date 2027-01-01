@@ -22,7 +22,7 @@ pub fn pin_caps(hotkeys: &Entity<Hotkeys>, cx: &mut App) -> [AnyView; 2] {
 
 /// The overlay's hotkey as the hero shows it.
 pub fn overlay_hotkey(layer: &Layer) -> SharedString {
-    key_text(Some(layer.hotkey()))
+    key_text(layer.hotkey())
 }
 
 /// `global`'s key beside what it does, plain. Over the game only a bound key says anything; in a dock the hint is a

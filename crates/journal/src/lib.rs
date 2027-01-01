@@ -32,7 +32,7 @@ const ANTIVIRUS: &str = r"SOFTWARE\Microsoft\Security Center\Provider\Av";
 /// A family gpui-component resolves once per start to learn the fallback's face: a probe, not a missing font.
 const FONT_PROBE: &str = "gpui-kit-font-that-is-not-installed";
 /// The workspace's crates: their records are kept from Debug up, the others' from Warn.
-const OURS: [&str; 29] = [
+const OURS: [&str; 30] = [
     APP,
     "agent",
     "capture",
@@ -62,6 +62,7 @@ const OURS: [&str; 29] = [
     "updater",
     "video",
     "wand",
+    "wiki",
 ];
 
 pub struct Record {
@@ -249,9 +250,16 @@ fn scrub(message: &str) -> String {
     let home = HOME.get_or_init(|| std::env::var("USERPROFILE").ok().filter(|home| !home.is_empty()));
     let line = message.replace(['\r', '\n'], " ");
     match home {
-        Some(home) => line.replace(home.as_str(), "%USERPROFILE%"),
+        Some(home) => nameless(&line, home),
         None => line,
     }
+}
+
+// A path inside a quoted text has its backslashes doubled, one in a URL has slashes.
+fn nameless(line: &str, home: &str) -> String {
+    [home, &home.replace('\\', r"\\"), &home.replace('\\', "/")]
+        .into_iter()
+        .fold(line.to_owned(), |line, home| line.replace(home, "%USERPROFILE%"))
 }
 
 fn windows_build() -> String {
@@ -309,6 +317,14 @@ mod tests {
             assert!(OURS.contains(&name.replace('-', "_").as_str()), "{name} is missing from OURS");
         }
         assert_eq!(crate_of("wand::catalog"), "wand");
+    }
+
+    #[test]
+    fn a_profile_path_loses_its_user_name_however_it_is_written() {
+        for path in [r"C:\Users\ann\AppData", r"C:\\Users\\ann\\AppData", "C:/Users/ann/AppData"] {
+            let line = nameless(path, r"C:\Users\ann");
+            assert!(line.starts_with("%USERPROFILE%") && line.ends_with("AppData"), "{line}");
+        }
     }
 
     #[test]

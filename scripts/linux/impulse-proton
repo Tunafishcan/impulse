@@ -201,7 +201,7 @@ playing() {
 }
 
 # Impulse with no game, in a prefix of its own: no game of Steam's waits for that one. Prints the game launched there once it
-# runs, as `running` does, and its id; nothing when there is no more to do.
+# runs, as `running` does, and what Impulse wrote down to be opened with; nothing when there is no more to do.
 library() (
     launch="$data/Local/Impulse/launch"
     lock="$data/library.lock"
@@ -236,12 +236,12 @@ library() (
         [ "$status" = 0 ] || failed "$status" "library"
         exit 0
     fi
-    { read -r store; read -r id; } < "$launch"
+    { read -r store; read -r play; } < "$launch"
     rm -f "$launch"
     app=${store#steam:}
     # In the background: it may start Steam and stay with it.
     xdg-open "steam://rungameid/$app" >/dev/null 2>&1 &
-    [ -n "$id" ] || exit 0
+    [ -n "$play" ] || exit 0
     # Steam may update the game or build its shaders first.
     for _ in $(seq 900); do
         # The library is open again: it starts the games now.
@@ -249,7 +249,8 @@ library() (
         game=$(running)
         if [ -n "$game" ] && [ "$(told "$game" SteamGameId)" = "$app" ] && playing "$game"; then
             # Steam started it with the Impulse tool: Impulse is there already.
-            tr '\0' '\n' < "$game/cmdline" | grep -q '/Impulse\.exe$' || echo "$game $id"
+            # It holds a Windows folder: dash's `echo` would read its `\`.
+            tr '\0' '\n' < "$game/cmdline" | grep -q '/Impulse\.exe$' || printf '%s\n' "$game $play"
             exit 0
         fi
         sleep 1

@@ -14,7 +14,7 @@ What the UI, a run and the sources share, in no source's terms: data and capabil
 - `Runner::prepare` runs before the game is looked for and refuses what cannot run; a `Plan::rival` is waited for after it, never ended by the run. `Plan::runner` runs exactly the cheat list of the `Trainer` that holds it: build both from one value.
 - `Cheat::id` is unique in its trainer; `parent` is another cheat's `id`, listed before it. A `key` of `None` sets nothing.
 - `Group::id`, `Pin::id` and `Region::id` stay across revisions: the user's state refers to them. A `revision` changes whenever its content does.
-- A `Frame` is valid (`axes` a permutation of 0, 1, 2, `scale` never zero); `Map.tile_sets` is never empty; `Tiles` zooms are ordered and bounded.
+- A `Frame` is valid (`axes` a permutation of 0, 1, 2, `scale` never zero), its two scales may differ: a distance is told by `Frame::apart`, never on the plane; `Map.tile_sets` is never empty; `Tiles` zooms are ordered and bounded.
 - An error is marked at its origin with `.context(Failure::new(kind))`; `detail` goes to the log only. A source names no UI place.
 - `Layers` calls queue and return at once (they come from inside a draw). Dropping a `Session` ends the run; dropping `Attach::before_start`'s value undoes it without blocking.
 

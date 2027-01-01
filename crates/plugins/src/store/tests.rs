@@ -3,7 +3,7 @@
 use std::{fs, path::PathBuf};
 
 use futures::{StreamExt, executor::block_on};
-use model::{Caches, FailureKind, Locale, MapOffer, Maps, Ref, Snapshot, Source, SourceId, Text, Value};
+use model::{FailureKind, Locale, MapOffer, Ref, Snapshot, SourceId, Text, Value};
 use serde_json::json;
 use tempfile::TempDir;
 
@@ -54,9 +54,9 @@ fn id() -> SourceId {
     SourceId::new("plugin-test-guest").unwrap()
 }
 
-fn answer(plugin: &Plugin) {
-    let offer = MapOffer { id: Ref::new(&plugin.id(), "city"), name: String::new(), thumbnail: None, revision: Some("r1".into()) };
-    let both = block_on(plugin.map(&offer, &Locale::new("en")).collect::<Vec<_>>());
+fn answer(plugin: &Capabilities) {
+    let offer = MapOffer { id: Ref::new(&id(), "city"), name: String::new(), thumbnail: None, revision: Some("r1".into()) };
+    let both = block_on(plugin.maps.as_ref().unwrap().map(&offer, &Locale::new("en")).collect::<Vec<_>>());
     // The guest's call needs no network for this map; the answer is kept.
     assert!(matches!(&both[..], [_, Snapshot::Fresh(Ok(_))]));
 }
@@ -66,7 +66,9 @@ fn an_installed_plugin_opens_and_a_file_changed_after_install_makes_open_refuse(
     let fixture = Fixture::new();
     fixture.install(&fixture.pick("a", |_| {}));
     let plugin = fixture.store.open(&id()).unwrap();
-    assert_eq!(plugin.id(), id());
+    assert!(plugin.maps.is_some() && plugin.titles.is_some() && plugin.downloads.is_some() && plugin.caches.is_some());
+    assert_eq!(plugin.sources().map(|source| source.id()).collect::<Vec<_>>(), vec![id(); 4]);
+    assert_eq!(fixture.store.enabled(), [id()]);
     let installed = &fixture.store.list()[0];
     assert_eq!((installed.name.as_str(), installed.version.as_str(), installed.enabled), ("Test guest", "1.0.0", true));
     assert_eq!(installed.hosts, ["*.tiles.example.com", "tiles.example.com"]);
@@ -88,7 +90,8 @@ fn an_installed_plugin_opens_and_a_file_changed_after_install_makes_open_refuse(
         fs::write(&file, original).unwrap();
     }
     assert!(fixture.store.open(&id()).is_ok() && fixture.store.list()[0].failure.is_none());
-    fixture.store.set_enabled(&id(), false);
+    fixture.store.set_enabled(&id(), false).unwrap();
+    assert!(fixture.store.enabled().is_empty());
     assert_eq!(fixture.store.open(&id()).err().map(|e| e.kind), Some(FailureKind::Refused));
     assert_eq!(fixture.store.open(&SourceId::new("plugin-nobody").unwrap()).err().map(|e| e.kind), Some(FailureKind::NotFound));
 }
@@ -176,7 +179,7 @@ fn a_module_without_the_abi_is_refused_before_anything_is_installed() {
 }
 
 #[test]
-fn a_remove_whose_lock_cannot_be_saved_fails_and_deletes_nothing() {
+fn a_failed_save_leaves_the_settings_registration_and_files_intact() {
     let fixture = Fixture::new();
     fixture.install(&fixture.pick("a", |_| {}));
     let plugin = fixture.store.open(&id()).unwrap();
@@ -184,11 +187,16 @@ fn a_remove_whose_lock_cannot_be_saved_fails_and_deletes_nothing() {
     // A folder where the lock file goes: the save fails.
     fs::remove_file(fixture.root.join("plugins.lock")).unwrap();
     fs::create_dir(fixture.root.join("plugins.lock")).unwrap();
+    assert!(fixture.store.set_value(&id(), "level", Value::Number(7.)).is_err());
+    assert!(fixture.store.set_enabled(&id(), false).is_err());
+    assert_eq!(fixture.store.enabled(), [id()]);
+    assert_eq!(fixture.store.list()[0].values[0], Value::Number(5.));
     assert!(fixture.store.remove(&id()).is_err());
     assert_eq!(fixture.folders().len(), 1);
     assert!(fixture.root.join("cache/plugin-test-guest").is_dir() && fixture.store.list().len() == 1);
     fs::remove_dir(fixture.root.join("plugins.lock")).unwrap();
-    block_on(plugin.clear(&block_on(plugin.stores())[0].id));
+    let caches = plugin.caches.unwrap();
+    block_on(caches.clear(&block_on(caches.stores())[0].id));
     assert_eq!(fixture.store.list()[0].bytes, 0, "the retire flag stayed unset");
 }
 
@@ -199,7 +207,8 @@ fn a_file_where_the_folder_goes_is_replaced_and_a_matching_folder_is_kept_untouc
     fixture.install(&pick);
     let name = fixture.store.state.lock().lock.plugins["plugin-test-guest"].dir.clone();
     let target = fixture.root.join("plugins").join(&name);
-    fixture.store.set_enabled(&id(), false);
+    fixture.store.set_enabled(&id(), false).unwrap();
+    assert!(fixture.store.enabled().is_empty());
     let bundle = Bundle::read(&pick).unwrap();
     install::write(&fixture.root.join("plugins"), &name, &bundle).unwrap();
     assert_eq!(fixture.folders(), std::slice::from_ref(&name), "a matching folder needs no staging");
@@ -244,8 +253,8 @@ fn remove_leaves_no_folder_lock_entry_values_or_answers_and_a_call_in_flight_doe
     let answers = fixture.root.join("cache/plugin-test-guest");
     assert!(answers.is_dir() && fixture.store.list()[0].bytes > 0);
     // The stream holds the plugin's inside, not the `Plugin`: the store cannot reach it through a `Weak`.
-    let offer = MapOffer { id: Ref::new(&plugin.id(), "city"), name: String::new(), thumbnail: None, revision: Some("r9".into()) };
-    let in_flight = plugin.map(&offer, &Locale::new("en"));
+    let offer = MapOffer { id: Ref::new(&id(), "city"), name: String::new(), thumbnail: None, revision: Some("r9".into()) };
+    let in_flight = plugin.maps.as_ref().unwrap().map(&offer, &Locale::new("en"));
     drop(plugin);
     fixture.store.remove(&id()).unwrap();
     assert!(fixture.folders().is_empty() && !answers.exists() && fixture.store.list().is_empty());
@@ -289,8 +298,9 @@ fn a_plugin_that_kept_answers_lists_their_size_and_clears_them() {
     fixture.install(&fixture.pick("a", |_| {}));
     let plugin = fixture.store.open(&id()).unwrap();
     answer(&plugin);
-    let [store] = &block_on(plugin.stores())[..] else { panic!("one store") };
+    let caches = plugin.caches.unwrap();
+    let [store] = &block_on(caches.stores())[..] else { panic!("one store") };
     assert_eq!(store.bytes, fixture.store.list()[0].bytes);
-    block_on(plugin.clear(&store.id));
+    block_on(caches.clear(&store.id));
     assert_eq!(fixture.store.list()[0].bytes, 0);
 }

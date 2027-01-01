@@ -24,7 +24,7 @@ const failed = computed(() => (props.run?.game === props.game.game && props.run.
 
 <template>
     <div class="flex flex-col gap-u-3" :class="wide ? 'px-u-6 pt-u-6 pb-u-4' : 'px-u-4 pt-u-4'">
-        <div class="flex" :class="wide ? 'items-end gap-u-6' : 'items-start gap-u-3'">
+        <div class="flex" :class="wide ? 'items-center gap-u-6' : 'items-start gap-u-3'">
             <div class="flex min-w-0 flex-1 flex-col gap-u-2">
                 <h1 v-if="wide" class="type-headline truncate text-fg-1">{{ game.name }}</h1>
                 <h1 v-else class="flex min-w-0">

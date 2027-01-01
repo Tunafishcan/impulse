@@ -2,23 +2,31 @@
 
 use std::rc::Rc;
 
-use model::{Frame, Map, Pin, Point};
+use model::{Map, Pin, Places, Point};
 use serde::{Deserialize, Serialize};
 
 use super::{
     IconRef, Link, Saved, pack_of, palette,
     records::{delete, stamp, touch},
 };
-use crate::storage;
+use crate::{map::plane, storage};
 
-/// A pin of the user's own. One with a game `position` is there and `at` shows it; one without is at `at`.
+#[derive(Serialize, Deserialize)]
+pub(super) struct TiedPosition {
+    game: String,
+    position: [f64; 3],
+}
+
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct UserPin {
     pub id: Rc<str>,
-    /// A plane point.
+    /// The picture point, shared across games.
     pub at: (f64, f64),
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub position: Option<[f64; 3]>,
+    pub(super) position: Option<[f64; 3]>,
+    // Older builds must drop the coordinates along with the game, never keep them as untagged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) tied_position: Option<Rc<TiedPosition>>,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -57,9 +65,43 @@ pub enum Origin {
 }
 
 impl UserPin {
-    pub(super) fn new(at: Point, position: Option<[f64; 3]>, color: u32) -> Self {
-        let (id, now) = (storage::random_hex::<16>().into(), stamp(0));
-        Self { id, at: (at.x, at.y), position, color, created: now, updated: now, ..Self::default() }
+    pub(super) fn new(at: Point, position: Option<(&Map, [f64; 3])>, color: u32) -> Self {
+        let mut pin = Self { color, ..Self::default() };
+        pin.place(at, position);
+        pin
+    }
+
+    pub(super) fn place(&mut self, at: Point, position: Option<(&Map, [f64; 3])>) {
+        self.at = (at.x, at.y);
+        (self.position, self.tied_position) = match position {
+            Some((map, position)) => match &map.tied_to {
+                Some(game) => (None, Some(Rc::new(TiedPosition { game: game.clone(), position }))),
+                None => (Some(position), None),
+            },
+            None => (None, None),
+        };
+    }
+
+    /// Untagged positions predate ties or belong to the map's only game.
+    pub fn position_on(&self, map: &Map) -> Option<[f64; 3]> {
+        match &self.tied_position {
+            Some(tied) => (map.tied_to.as_ref() == Some(&tied.game)).then_some(tied.position),
+            None => self.position,
+        }
+    }
+
+    /// Reimporting a picture cannot replace a position measured in the game.
+    pub(super) fn moved_at_source(&self, map: &Map, at: Point, position: Option<[f64; 3]>) -> bool {
+        self.tied_position.is_none() && (self.at != (at.x, at.y) || self.position_on(map) != position)
+    }
+
+    pub(super) fn valid_location(&self) -> bool {
+        let position = match (&self.tied_position, self.position) {
+            (Some(tied), None) if !tied.game.is_empty() => Some(tied.position),
+            (None, position) => position,
+            _ => return false,
+        };
+        self.at.0.is_finite() && self.at.1.is_finite() && position.into_iter().flatten().all(f64::is_finite)
     }
 
     /// The map's pin this one stands in for.
@@ -67,6 +109,15 @@ impl UserPin {
         match &self.origin {
             Some(Origin::Clone(id)) => Some(id),
             None => None,
+        }
+    }
+
+    /// Mending a tie moves the drawing, not the place in the game.
+    pub fn drawn_on(&self, map: &Map) -> Point {
+        let at = plane(self.at);
+        match &map.frame {
+            Some(frame) if map.places == Places::Camera => frame.lies(at, self.position_on(map)),
+            _ => at,
         }
     }
 }
@@ -86,9 +137,8 @@ pub enum PinEdit {
 }
 
 impl Saved {
-    /// A pin of the user's at `at`, of the player's game `position` if given, shown with the rest; its id.
-    /// In `group`, or of none (MY PINS).
-    pub fn add_pin(&mut self, at: Point, position: Option<[f64; 3]>, name: String, group: Option<Link>) -> Rc<str> {
+    /// A picture point alone, or also the position and the map it was measured on.
+    pub fn add_pin(&mut self, at: Point, position: Option<(&Map, [f64; 3])>, name: String, group: Option<Link>) -> Rc<str> {
         let color = palette(self.my_pins().count());
         let group = group.filter(|group| group.pack().is_none());
         self.push(UserPin { name, group, ..UserPin::new(at, position, color) })
@@ -100,11 +150,13 @@ impl Saved {
         let category = &map.categories[pin.group.0];
         let group = Some(Link::Map(category.groups[pin.group.1].id.clone()));
         self.set_hidden(&pin.id, true);
-        self.push(UserPin { name, description, group, origin, ..UserPin::new(pin.at, pin.position, category.color) })
+        self.push(UserPin { name, description, group, origin, ..UserPin::new(pin.at, pin.position.map(|p| (map, p)), category.color) })
     }
 
-    pub(super) fn push(&mut self, pin: UserPin) -> Rc<str> {
-        let id = pin.id.clone();
+    pub(super) fn push(&mut self, mut pin: UserPin) -> Rc<str> {
+        let id: Rc<str> = storage::random_hex::<16>().into();
+        let now = stamp(0);
+        (pin.id, pin.created, pin.updated) = (id.clone(), now, now);
         let loose = pin.group.is_none();
         let mine = self.mine.get_mut();
         if let Some(slots) = mine.slots.get_mut() {
@@ -118,17 +170,30 @@ impl Saved {
         id
     }
 
-    /// Puts pin `id` at the game `position`: the one way its height changes.
-    pub fn place_pin(&mut self, id: &str, position: [f64; 3], frame: &Frame) {
-        let at = frame.to_map(position);
-        self.touch_pin(id, |pin| (pin.at, pin.position) = ((at.x, at.y), Some(position)));
+    pub fn place_pin(&mut self, id: &str, position: [f64; 3], map: &Map) {
+        let Some(frame) = &map.frame else { return };
+        self.touch_pin(id, |pin| pin.place(frame.to_map(position), Some((map, position))));
     }
 
-    /// Moves pin `id` to `at` on the plane: its game position keeps its height, and needs `frame` for the rest.
-    pub fn move_pin(&mut self, id: &str, at: Point, frame: Option<&Frame>) {
+    /// Publish the new state only after the move or deletion reaches disk. A failed draft is retryable.
+    pub fn finish_pin(&self, id: &str, map: &Map, position: Option<[f64; 3]>) -> anyhow::Result<Self> {
+        anyhow::ensure!(self.mine.slot(id).is_some(), "pin no longer exists");
+        let mut next = self.clone();
+        if let Some(at) = position {
+            anyhow::ensure!(map.frame.is_some() && at.into_iter().all(f64::is_finite), "invalid pin position");
+            next.place_pin(id, at, map);
+        } else {
+            next.delete_pin(id);
+        }
+        next.mine.try_flush()?;
+        Ok(next)
+    }
+
+    /// A drag keeps only a height known in this game.
+    pub fn move_pin(&mut self, id: &str, at: Point, map: &Map) {
         self.touch_pin(id, |pin| {
-            pin.at = (at.x, at.y);
-            pin.position = pin.position.zip(frame).map(|(position, frame)| frame.to_game(at, frame.height(position)));
+            let position = pin.position_on(map).zip(map.frame.as_ref()).map(|(position, frame)| frame.to_game(at, frame.height(position)));
+            pin.place(at, position.map(|p| (map, p)));
         });
     }
 
@@ -159,6 +224,133 @@ impl Saved {
     pub(super) fn touch_pin(&mut self, id: &str, change: impl FnOnce(&mut UserPin)) {
         if let Some(at) = self.mine.slot(id) {
             touch(&mut self.mine.get_mut().pins[at..=at], id, change);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::{
+        Destination, Place, route,
+        state::{
+            Layers, PackFile, PackInfo, PackShare,
+            tests::{id, map, tied},
+        },
+    };
+
+    const CENTER: Point = Point { x: 0.5, y: 0.5 };
+    const HERE: [f64; 3] = [0., 0., 7.];
+
+    #[test]
+    fn only_the_originating_game_can_project_a_pin_or_use_its_height() {
+        let (a, b) = (tied("a", 0.5), tied("b", -0.5));
+        let mut saved = Saved::default();
+        let place = Place::Mine(saved.add_pin(CENTER, Some((&a, HERE)), String::new(), None));
+        let mended = tied("a", 0.75);
+        assert_eq!(place.geometry(&mended, &saved), Some((Point { x: 0.75, y: 0.5 }, Some(HERE))));
+        assert!(matches!(place.destination(&a, &saved), Some(Destination::Exact(position)) if position == HERE));
+        assert_eq!(place.geometry(&map(), &saved), Some((CENTER, None)));
+        assert!(matches!(place.destination(&b, &saved), Some(Destination::Plane(at)) if at == CENTER));
+        let pin = place.locate(&b, &saved, &Layers::new(&b, &saved)).unwrap();
+        let course = route::course(b.frame.as_ref().unwrap(), [1021., 4., 9.], true, pin.at, pin.position);
+        assert_eq!((course.distance, course.rise), (5., None));
+    }
+
+    #[test]
+    fn dragging_in_another_game_drops_the_old_height_and_placing_there_sets_a_new_one() {
+        let (a, b) = (tied("a", 0.5), tied("b", -0.5));
+        let mut saved = Saved::default();
+        let id = saved.add_pin(CENTER, Some((&a, HERE)), String::new(), None);
+        let at = Point { x: 0.75, y: 0.25 };
+        let place = Place::Mine(id.clone());
+        saved.move_pin(&id, at, &b);
+        assert_eq!(place.geometry(&b, &saved), Some((at, None)));
+        assert_eq!(place.geometry(&a, &saved), Some((at, None)));
+        saved.place_pin(&id, [1024., 0., 3.], &b);
+        assert_eq!(place.geometry(&a, &saved), Some((CENTER, None)));
+        saved.move_pin(&id, at, &b);
+        assert_eq!(place.geometry(&b, &saved), Some((at, Some([1280., -256., 3.]))));
+        assert_eq!(place.geometry(&a, &saved), Some((at, None)));
+    }
+
+    #[test]
+    fn a_failed_move_or_deletion_never_publishes_the_draft() {
+        use std::fs;
+
+        let (paths, map, tab) = (storage::temp_paths(), tied("a", 0.5), id("cave"));
+        let mut saved = Saved::load(&paths, &tab, &map);
+        let pin = saved.add_pin(CENTER, Some((&map, HERE)), "Camp".into(), None);
+        saved.commit().unwrap();
+        let file = paths.map_files(&tab).preset(super::super::MINE);
+        let moved = [2., 3., 4.];
+        for position in [Some(moved), None] {
+            let before = saved.pin(&pin).unwrap().updated;
+            let backup = file.with_extension("bak");
+            fs::rename(&file, &backup).unwrap();
+            fs::create_dir(&file).unwrap();
+            assert!(saved.finish_pin(&pin, &map, position).is_err());
+            assert_eq!(saved.pin(&pin).unwrap().updated, before);
+            assert!(!saved.unsaved());
+            fs::remove_dir(&file).unwrap();
+            fs::rename(backup, &file).unwrap();
+            saved = saved.finish_pin(&pin, &map, position).unwrap();
+            let reopened = Saved::load(&paths, &tab, &map);
+            assert_eq!(reopened.pin(&pin).and_then(|pin| pin.position_on(&map)), position);
+            assert_eq!(reopened.pin(&pin).is_some(), position.is_some());
+        }
+        assert!(saved.finish_pin(&pin, &map, None).is_err());
+    }
+
+    #[test]
+    fn a_legacy_position_still_follows_the_frame() {
+        let pin: UserPin = serde_json::from_str(r#"{"id":"x","at":[0.5,0.5],"position":[0,0,7],"color":0}"#).unwrap();
+        let a = tied("a", 0.25);
+        assert_eq!(pin.position_on(&a), Some(HERE));
+        assert_eq!(pin.drawn_on(&a), Point { x: 0.25, y: 0.5 });
+    }
+
+    #[test]
+    fn an_account_knows_the_picture_but_not_the_users_camera_tie() {
+        let (a, b) = (tied("a", 0.5), tied("b", -0.5));
+        let pin = |id: &str, at| model::AccountPin {
+            id: id.into(),
+            at,
+            position: Some([10., 20., 30.]),
+            name: String::new(),
+            description: String::new(),
+            color: None,
+            found: false,
+        };
+        let mut account = model::AccountMap { found: vec![], pins: vec![pin("x", Some(CENTER)), pin("y", None)] };
+        let mut saved = Saved::default();
+        assert_eq!(saved.import(&a, &account).added, 1);
+        let pin = saved.my_pins().next().unwrap();
+        assert_eq!((pin.drawn_on(&a), pin.position_on(&a)), (CENTER, None));
+        let id = pin.id.clone();
+        saved.place_pin(&id, HERE, &a);
+        account.pins[0].name = "Gate".into();
+        assert_eq!(saved.import(&b, &account).updated, 1);
+        let pin = saved.pin(&id).unwrap();
+        assert_eq!((pin.name.as_str(), pin.position_on(&a), pin.position_on(&b)), ("Gate", Some(HERE), None));
+        assert_eq!(saved.import(&b, &account).updated, 0);
+    }
+
+    #[test]
+    fn adopting_a_pack_pin_preserves_its_game() {
+        let (a, b) = (tied("a", 0.5), tied("b", -0.5));
+        let mut author = Saved::default();
+        author.add_pin(CENTER, Some((&a, HERE)), String::new(), None);
+        let export = author.export(&id("bay"), "Bay", PackInfo::default(), PackShare::default());
+        let file = PackFile::new(Default::default(), export.json, None, |_| None).unwrap();
+        let mut saved = Saved::default();
+        saved.add_pack(&b, &file, false).unwrap();
+        let packed = saved.pins().next().unwrap().id.clone();
+        let copy = saved.adopt(&b, &Layers::new(&b, &saved), &packed).unwrap();
+        assert_ne!(copy, packed);
+        for place in [packed, copy].map(Place::Mine) {
+            assert_eq!(place.geometry(&a, &saved), Some((CENTER, Some(HERE))));
+            assert_eq!(place.geometry(&b, &saved), Some((CENTER, None)));
         }
     }
 }

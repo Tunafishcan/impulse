@@ -14,7 +14,7 @@ use tweak_ui::{
 };
 
 use crate::{
-    run::{RunEvent, Runs, State},
+    run::{Failed, Intent, RunEvent, Runs, Solo, State},
     ui::{key, text::t},
 };
 
@@ -45,15 +45,19 @@ impl Runs {
 
     /// `game`'s run waits for its program, or found none: the user may name it.
     fn can_choose(&self, game: &GameId, cx: &App) -> bool {
-        self.playing.is_none()
-            && match self.state(game, cx) {
-                State::Starting(stage) => stage == Stage::WaitingForGame,
-                State::Failed(error) => {
-                    !self.is_active()
-                        && matches!(error.kind, FailureKind::NotStarted | FailureKind::NotRunning | FailureKind::ExternalLaunch)
-                }
-                _ => false,
+        if self.playing.is_some() {
+            return false;
+        }
+        if self.opening.is_some() {
+            return self.solo(game) == Some(Solo::Opening(Stage::WaitingForGame));
+        }
+        match self.state(game, cx) {
+            State::Starting(stage) => stage == Stage::WaitingForGame,
+            State::Failed(error) => {
+                !self.is_active() && matches!(error.kind, FailureKind::NotStarted | FailureKind::NotRunning | FailureKind::ExternalLaunch)
             }
+            _ => false,
+        }
     }
 
     /// Keeps `process` as `game`'s (`None`: the trainer's own again) and looks for it: the wait under way starts over.
@@ -62,18 +66,30 @@ impl Runs {
         if !self.can_choose(game, cx) {
             return;
         }
-        let waiting = self.selected_id(game, cx);
-        if let Some(id) = waiting {
+        let attempt = self.selected_id(game, cx);
+        let waiting = attempt.is_some() || self.opening.is_some();
+        let intent = match self.opening {
+            Some(_) => Intent::Alone,
+            None => self.failure(game, cx).map_or(Intent::Trainer, Failed::intent),
+        };
+        if waiting {
             if self.library.read(cx).game(game).is_some_and(|game| game.process.as_deref() == process) {
                 return;
             }
-            self.remove(id, None, false);
+            self.opening = None;
+            if let Some(id) = attempt {
+                self.remove(id, None, false);
+            }
             self.changed(RunEvent::Ended, cx);
         }
         self.library.update(cx, |library, cx| library.set_process(game, process, cx));
-        if waiting.is_some() || process.is_some() {
+        if !waiting && process.is_none() {
+            return;
+        }
+        match intent {
+            Intent::Alone => self.play_alone(game, cx),
             // The dropped run's sheet is free only later: the launch waits for it.
-            self.launch(game.clone(), cx);
+            Intent::Trainer => self.launch(game.clone(), cx),
         }
     }
 }

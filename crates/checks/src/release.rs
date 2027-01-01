@@ -3,18 +3,16 @@
 
 use std::fs;
 
+use semver::Version;
+
 use crate::{root, verdict};
 
 const UNRELEASED: &str = "## [Unreleased]";
 
-/// A section's `## [x.y.z] - date`: the version and the date.
-fn heading(line: &str) -> Option<(&str, &str)> {
-    line.strip_prefix("## [")?.split_once("] - ")
-}
-
-fn is_version(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 3 && parts.iter().all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+fn heading(line: &str) -> Option<Version> {
+    let (version, date) = line.strip_prefix("## [")?.split_once("] - ")?;
+    let version = Version::parse(version).ok()?;
+    (version.pre.is_empty() && version.build.is_empty() && is_date(date)).then_some(version)
 }
 
 fn is_date(text: &str) -> bool {
@@ -34,29 +32,27 @@ fn changelog() -> String {
 #[test]
 fn the_changelog_leads_with_the_workspace_version() {
     let text = changelog();
-    let newest = text.lines().find_map(heading).expect("a `## [x.y.z] - date` section").0;
-    assert_eq!(newest, workspace_version(), "CHANGELOG.md's newest section is not the version the workspace builds");
+    let newest = text.lines().find_map(heading).expect("a `## [x.y.z] - date` section");
+    assert_eq!(newest.to_string(), workspace_version(), "CHANGELOG.md's newest section is not the version the workspace builds");
 }
 
 #[test]
 fn every_changelog_heading_is_a_version_and_a_date_newest_first() {
     let text = changelog();
     let mut complaints = Vec::new();
-    let mut last: Option<Vec<u32>> = None;
+    let mut last = None;
     for (at, line) in text.lines().filter(|line| line.starts_with("## ")).enumerate() {
-        // What the next release brings, before it has a version.
         if at == 0 && line == UNRELEASED {
             continue;
         }
-        let Some((version, _)) = heading(line).filter(|(version, date)| is_version(version) && is_date(date)) else {
+        let Some(version) = heading(line) else {
             complaints.push(format!("{line}: a section is `## [x.y.z] - YYYY-MM-DD`, or {UNRELEASED} on top"));
             continue;
         };
-        let numbers: Vec<u32> = version.split('.').map(|part| part.parse().unwrap_or(0)).collect();
-        if last.as_ref().is_some_and(|last| *last <= numbers) {
+        if last.is_some_and(|last| last <= version) {
             complaints.push(format!("{line}: sections go newest first, each version once"));
         }
-        last = Some(numbers);
+        last = Some(version);
     }
     verdict(complaints);
 }

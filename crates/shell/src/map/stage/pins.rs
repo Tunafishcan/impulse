@@ -107,23 +107,9 @@ pub fn on_head(tip: Pixel, scale: f64, pixel: Pixel) -> bool {
 }
 
 #[cfg(test)]
-pub(super) fn pin(x: f64, y: f64) -> Pin {
-    Pin {
-        id: String::new(),
-        at: Point { x, y },
-        name: String::new(),
-        description: String::new(),
-        group: (0, 0),
-        image: None,
-        video: None,
-        position: None,
-        level: None,
-    }
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::map::fixture::pin;
 
     #[test]
     fn near_pins_share_a_marker_until_the_view_is_close() {

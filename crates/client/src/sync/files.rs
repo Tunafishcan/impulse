@@ -112,7 +112,7 @@ pub(super) async fn carry(
         return Ok(());
     }
     at(0, of);
-    let full = Cell::new(false);
+    let full = Cell::new(report.full);
     let (dir, full) = (dir.as_path(), &full);
     let mut moving = stream::iter(moves)
         .map(|one| async move {

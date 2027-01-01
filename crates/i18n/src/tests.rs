@@ -192,6 +192,14 @@ fn a_repeated_empty_or_dangling_message_is_broken() {
 }
 
 #[test]
+fn a_bare_reference_needs_a_value_and_an_attribute_reference_its_attribute() {
+    let english = "a = A\nb = B\nc = C\n";
+    let coverage = coverage(english, "a =\n    .title = T\nb = { a }\nc = { a.title }\n");
+    assert_eq!(coverage.problems, ["a: empty", "b: names a, which it lacks"]);
+    assert_eq!(coverage.all.valid, 1);
+}
+
+#[test]
 fn a_panel_term_names_only_the_panel() {
     let english = "settings = S\npanel-brand = { -panel-brand }\n-panel-brand = B\n";
     let coverage = coverage(english, "settings = S\npanel-brand = { -panel-brand }\n-panel-brand = { settings }\n");

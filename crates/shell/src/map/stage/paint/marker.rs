@@ -8,7 +8,7 @@ use model::Map;
 
 use crate::map::{
     board::{Board, Marks},
-    markers::{Images, Look, Marker, MarkerPalette, TIP},
+    markers::{Images, Look, Marker, MarkerPalette, TIP, appearance},
     stage::{Stage, camera::Pixel},
 };
 
@@ -56,13 +56,6 @@ impl Sprites<'_> {
         let image = self.images.marker(marker, icon, self.device, self.palette, self.cx)?;
         Some((self.origin + corner, image))
     }
-}
-
-pub(super) fn appearance(map: &Map, index: usize, found: bool, look: Look) -> (Marker, Option<Face>) {
-    let pin = &map.pins[index];
-    let category = &map.categories[pin.group.0];
-    let face = category.groups.get(pin.group.1).and_then(|group| group.icon.as_ref()).map(|_| Face::Map(pin.group));
-    (Marker { fill: category.color, look, found, level: pin.level }, face)
 }
 
 /// Cull the snapped raster, not just its tip, before asking for artwork.

@@ -110,6 +110,11 @@ impl Game {
         Some(&self.install.as_ref()?.install)
     }
 
+    /// The file its trainer needs and the install in use lacks (`Found::unread`).
+    pub fn unread(&self) -> Option<&str> {
+        self.install.as_ref()?.unread.as_deref()
+    }
+
     pub(super) fn launcher_install(&self) -> Option<&Found> {
         [&self.install, &self.other].into_iter().flatten().find(|found| !found.install.origin.is_picked())
     }
@@ -130,6 +135,11 @@ impl Game {
             Some(engine) => self.offer_for(engine),
             None => self.record.as_ref()?.trainer.as_ref(),
         }
+    }
+
+    /// An engine's tab chosen with no trainer has none, whatever another engine offers.
+    pub fn trained(&self) -> bool {
+        self.offer().is_some() && self.support != Support::NoTrainer
     }
 
     /// Whether the source of the trainer in use gave it up.

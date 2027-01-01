@@ -4,11 +4,10 @@ use std::{fs, sync::mpsc};
 
 use blocking::unblock;
 use futures::{FutureExt, executor::block_on};
-use model::{Downloads, Failure, Picture, Point, Region, Source, SourceId};
+use model::{Capabilities, Downloads, Failure, Picture, Point, Region, Source, SourceId};
 
 use super::*;
 use crate::{
-    Capabilities,
     map::state::tests::{map, pin},
     media::{
         Fetched, known_missing,

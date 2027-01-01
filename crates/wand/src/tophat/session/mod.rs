@@ -50,6 +50,8 @@ const FIRST_BEAT_LIMIT: Duration = Duration::from_secs(120);
 const BEAT_LIMIT: Duration = Duration::from_secs(60);
 const LOAD_PLUGIN_WITHIN: Duration = Duration::from_secs(30);
 const COMMAND_WITHIN: Duration = Duration::from_secs(5);
+// Under Wine a trainer may look at its requests only every 7-9 s and answer on the next look.
+const VERDICT_WITHIN: Duration = Duration::from_secs(20);
 const READY_WITHIN: Duration = Duration::from_secs(90);
 const STOP_WITHIN: Duration = Duration::from_secs(30);
 const TEARDOWN_WITHIN: Duration = Duration::from_secs(5);
@@ -74,6 +76,8 @@ pub enum Outcome {
     Failed(u64),
     /// Changed, but the trainer turned the activation back off before its verdict (`variables::put_back`).
     PutBack,
+    /// No verdict in time: the trainer has the value and may still act on it.
+    Unanswered,
 }
 
 pub struct Run<'a> {
@@ -208,8 +212,9 @@ impl Session {
         });
         let params = json!({"requestId": id, "name": name, "value": value});
         self.execute("trainer_push_client_req_from_json", Some(params), COMMAND_WITHIN).await?;
-        let verdict =
-            within(&self.runtime, COMMAND_WITHIN, verdicts).await.ok_or_else(|| anyhow!("no verdict for {name} in {COMMAND_WITHIN:?}"))?;
+        let Some(verdict) = within(&self.runtime, VERDICT_WITHIN, verdicts).await else {
+            return Ok(Outcome::Unanswered);
+        };
         let (code, at_verdict) = verdict.map_err(|_| closed())?;
         Ok(match code {
             0 => Outcome::Set,

@@ -15,6 +15,8 @@ mod settings;
 mod sync;
 mod tables;
 mod update;
+mod world;
+pub use world::*;
 
 pub use about::*;
 pub use cheats::*;

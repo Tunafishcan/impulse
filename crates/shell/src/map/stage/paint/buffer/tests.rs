@@ -6,7 +6,7 @@ use image::{Frame as ImageFrame, RgbaImage};
 use model::{Category, Group, Level};
 
 use super::*;
-use crate::map::stage::pins::pin;
+use crate::map::fixture::{blank, pin};
 
 fn image() -> Arc<RenderImage> {
     Arc::new(RenderImage::new([ImageFrame::new(RgbaImage::new(26, 38))]))
@@ -23,13 +23,7 @@ fn fixture(count: usize) -> (Map, Board) {
                 p
             })
             .collect(),
-        tile_sets: vec![],
-        background: 0,
-        regions: vec![],
-        labels: vec![],
-        frame: None,
-        teleport: false,
-        unfinished: false,
+        ..blank()
     };
     let mut board = Board::new(Paths::new(""), Default::default());
     board.layers = Rc::new(Layers::new(&map, &board.saved));
@@ -39,7 +33,7 @@ fn fixture(count: usize) -> (Map, Board) {
 fn refresh(batch: &mut Batch, map: &Map, board: &Board) {
     let listing = board.listing(map);
     let pins = pins::markers(&map.pins, |i| listing.shows(i), |i| board.saved.found(&map.pins[i].id), Grouping::Apart);
-    batch.refresh(Some(&pins), Some(&listing.marks()));
+    batch.refresh(map, Some(&pins), Some(&listing.marks()));
 }
 
 fn snapshot(map: &Map, board: &Board) -> Batch {
@@ -148,7 +142,7 @@ fn personal_edits_mask_old_copies_until_the_next_snapshot() {
     refresh(&mut batch, &map, &board);
     assert!((256..260).all(|i| batch.buffer.is_visible(i)));
     let saved = Rc::make_mut(&mut board.saved);
-    saved.move_pin(&ids[0], Point { x: 0.1, y: 0.2 }, None);
+    saved.move_pin(&ids[0], Point { x: 0.1, y: 0.2 }, &map);
     saved.edit_pin(&ids[1], PinEdit::Color(0xabcdef));
     saved.delete_pin(&ids[2]);
     saved.add_pin(Point { x: 0.1, y: 0.5 }, None, "New".into(), None);
@@ -159,10 +153,33 @@ fn personal_edits_mask_old_copies_until_the_next_snapshot() {
     let reopened = snapshot(&map, &board);
     assert!((256..260).all(|i| reopened.buffer.is_visible(i)));
     assert_eq!(reopened.buffer.instances()[256].position, [0.1, 0.2]);
-    let order = board.marks(&map).order(None).map(|pin| Place::Mine(pin.id.clone())).collect::<Vec<_>>();
+    let order = board.marks(&map).order(&map, None).map(|pin| Place::Mine(pin.id.clone())).collect::<Vec<_>>();
     let (drawn, draws) = collect(&batch.marks, &batch.buffer, [Some(259), Some(259)]);
     assert_eq!(drawn, order);
     assert_eq!(draws, 3);
+}
+
+#[test]
+fn a_mended_tie_moves_the_pins_put_in_the_game_and_leaves_those_put_by_hand() {
+    let (mut map, mut board) = fixture(256);
+    let tie = |x| model::Frame::straight([0, 2, 1], Point { x, y: 0. }, (0.01, 0.01));
+    (map.places, map.frame) = (model::Places::Camera, Some(tie(0.)));
+    let put = [10., 7., 20.];
+    let saved = Rc::make_mut(&mut board.saved);
+    map.tied_to = Some("a".into());
+    saved.add_pin(tie(0.).to_map(put), Some((&map, put)), "Stood".into(), None);
+    saved.add_pin(Point { x: 0.3, y: 0.3 }, None, "Drawn".into(), None);
+    let mut batch = snapshot(&map, &board);
+    map.frame = Some(tie(0.5));
+    refresh(&mut batch, &map, &board);
+    assert!(!batch.buffer.is_visible(256) && batch.buffer.is_visible(257));
+    let mended = snapshot(&map, &board);
+    assert_eq!([256, 257].map(|i| mended.buffer.instances()[i].position), [[0.6, 0.2], [0.3, 0.3]]);
+    map.tied_to = Some("b".into());
+    assert_eq!(snapshot(&map, &board).buffer.instances()[256].position, [0.1, 0.2], "another game shares only the picture");
+    map.tied_to = Some("a".into());
+    map.places = model::Places::Trainer;
+    assert_eq!(snapshot(&map, &board).buffer.instances()[256].position, [0.1, 0.2], "a source's map is drawn as saved");
 }
 
 fn collect(layer: &Layer, buffer: &SpriteBuffer, transient: [Option<usize>; 2]) -> (Vec<Place>, usize) {
@@ -187,11 +204,11 @@ fn grouping_does_not_hide_personal_pins_or_resolve_clustered_art() {
     let held = batch.buffer.instances().as_ptr();
     board.search("visible");
     let marks = board.marks(&map);
-    batch.refresh(None, Some(&marks));
+    batch.refresh(&map, None, Some(&marks));
     let (mut drawn, _) = collect(&batch.marks, &batch.buffer, [None; 2]);
     assert_eq!(drawn, [Place::Mine(other)]);
     drawn.push(Place::Mine(open.clone()));
-    assert!(marks.order(Some(&open)).rev().map(|pin| Place::Mine(pin.id.clone())).eq(drawn.into_iter().rev()));
+    assert!(marks.order(&map, Some(&open)).rev().map(|pin| Place::Mine(pin.id.clone())).eq(drawn.into_iter().rev()));
     let camera = Camera::new(at, 2000., 0.);
     let mut built = 0;
     assert!(batch.fill(camera, (600., 400.), 1., |_| {

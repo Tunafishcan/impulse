@@ -79,6 +79,9 @@ pub struct GameProfile {
     /// Off the game list, starred or not; a search still finds it.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Played with no trainer beside the files of an anti-cheat: the user was warned.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub at_own_risk: bool,
     /// Runs that went live.
     pub sessions: u32,
     /// Seconds live: in all runs, and in the last one.
@@ -94,6 +97,12 @@ pub struct GameProfile {
     /// Game units added to the height of a map's teleports (TELEPORT HEIGHT); `None` is 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub teleport_lift: Option<f64>,
+    /// How far above the middle of the picture PIN THERE aims, one of `AIMS`: in third person the player stands in the middle.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub aim: Option<u8>,
+    /// How far the game's camera hangs behind the player, one of `BEHIND`; `None`: as `camera::Orbit` finds it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub behind: Option<u8>,
     /// The map its maps open on, the one the user picked last, as `source:id`.
     #[serde(skip_serializing_if = "Option::is_none")]
     map: Option<String>,
@@ -149,17 +158,19 @@ impl GameProfile {
     pub(super) fn absorb(&mut self, other: GameProfile) {
         self.favorite |= other.favorite;
         self.hidden |= other.hidden;
+        self.at_own_risk |= other.at_own_risk;
         self.sessions += other.sessions;
         self.played += other.played;
-        self.played_at = self.played_at.max(other.played_at);
-        if self.last == 0 {
-            self.last = other.last;
+        if other.played_at > self.played_at || (other.played_at == self.played_at && self.last == 0) {
+            (self.played_at, self.last) = (other.played_at, other.last);
         }
         if self.overlay().is_none() {
             self.set_overlay(other.overlay());
         }
         self.hotkeys = self.hotkeys.or(other.hotkeys);
         self.teleport_lift = self.teleport_lift.or(other.teleport_lift);
+        self.aim = self.aim.or(other.aim);
+        self.behind = self.behind.or(other.behind);
         self.map = self.map.take().or(other.map);
         for (trainer, pick) in other.releases {
             self.releases.entry(trainer).or_insert(pick);

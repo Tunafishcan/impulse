@@ -14,7 +14,7 @@ use model::{Install, StoreId, normalize_folder};
 use super::{Store, found, store};
 use crate::{
     command::{Ask, Command, passed, plain},
-    paths::inside,
+    paths::{inside, same_folder},
     registry::{CURRENT_USER, LOCAL_MACHINE, View, value},
 };
 pub use art::hero;
@@ -62,25 +62,22 @@ fn scan(roots: &[PathBuf], locations: &[(String, PathBuf)], launched: &str) -> V
     once(groups.into_iter().flatten())
 }
 
-/// One library may be listed by two paths: Proton mounts the running game's as `S:`, next to `Z:`. The first stays, the
-/// other's folder counts as its own.
+/// Keep the first spelling of each distinct install. Proton can list one library under both S: and Z:.
 fn once(found: impl Iterator<Item = Install>) -> Vec<Install> {
-    let mut first = HashMap::new();
+    let mut copies = HashMap::<StoreId, Vec<usize>>::new();
     let mut installs = Vec::<Install>::new();
     for install in found {
-        let had = install.origin.store_id().map(|id| *first.entry(id.clone()).or_insert(installs.len()));
-        match had.and_then(|at| installs.get_mut(at)).filter(|had| same_folder(&had.location, &install.location)) {
-            Some(had) => had.alternates.push(install.location),
-            None => installs.push(install),
+        if let Some(id) = install.origin.store_id() {
+            let seen = copies.entry(id.clone()).or_default();
+            if let Some(&at) = seen.iter().find(|&&at| same_folder(&installs[at].location, &install.location)) {
+                installs[at].alternates.push(install.location);
+                continue;
+            }
+            seen.push(installs.len());
         }
+        installs.push(install);
     }
     installs
-}
-
-/// Whether both paths lead to one folder, through a link or a Wine drive: its own times tell.
-fn same_folder(a: &Path, b: &Path) -> bool {
-    let times = |dir| fs::metadata(dir).and_then(|dir| Ok((dir.created()?, dir.modified()?))).ok();
-    times(a).is_some_and(|a| times(b) == Some(a))
 }
 
 // A stale uninstall entry is only a hint: the library must still have its own manifests.
@@ -290,20 +287,37 @@ mod tests {
     }
 
     #[test]
-    fn a_library_listed_by_two_paths_is_read_once_and_a_copy_of_an_app_stays() {
+    fn aliases_merge_with_their_own_copy_even_when_two_installs_have_identical_times() {
+        use std::os::windows::fs::{FileTimesExt, OpenOptionsExt};
+
+        use windows::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_WRITE_ATTRIBUTES};
+
         let temp = tempfile::tempdir().unwrap();
         let base = temp.path();
         let (steam, drive, stub, copy) = (base.join("steam"), base.join("drive"), base.join("stub"), base.join("copy"));
         let game = write_manifest(&steam, 1, 4);
         let copied = write_manifest(&copy, 1, 4);
+        let same_time = std::time::SystemTime::now();
+        for folder in [&game, &copied] {
+            let file =
+                fs::File::options().access_mode(FILE_WRITE_ATTRIBUTES.0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(folder).unwrap();
+            file.set_times(fs::FileTimes::new().set_created(same_time).set_modified(same_time)).unwrap();
+        }
+        let alias = base.join("alias");
         crate::tests::junction(&drive, &steam);
+        crate::tests::junction(&alias, &copy);
         fs::create_dir_all(stub.join("steamapps")).unwrap();
-        let [drive_path, copy_path] = [&drive, &copy].map(|path| path.display().to_string().replace('\\', r"\\"));
-        let list = format!(r#""LibraryFolders" {{ "0" {{ "path" "{drive_path}" }} "1" {{ "path" "{copy_path}" }} }}"#);
+        let [drive_path, copy_path, alias_path] = [&drive, &copy, &alias].map(|path| path.display().to_string().replace('\\', r"\\"));
+        let list = format!(
+            r#""LibraryFolders" {{ "0" {{ "path" "{drive_path}" }} "1" {{ "path" "{copy_path}" }} "2" {{ "path" "{alias_path}" }} }}"#
+        );
         fs::write(stub.join(r"steamapps\libraryfolders.vdf"), list).unwrap();
         let installs = scan(&[steam, stub], &[], "");
         let folders: Vec<_> = installs.iter().map(|install| (&install.location, install.alternates.as_slice())).collect();
-        assert_eq!(folders, [(&game, &[drive.join(r"steamapps\common\Game1")][..]), (&copied, &[])]);
+        assert_eq!(
+            folders,
+            [(&game, &[drive.join(r"steamapps\common\Game1")][..]), (&copied, &[alias.join(r"steamapps\common\Game1")][..])]
+        );
     }
 
     #[test]

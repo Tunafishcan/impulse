@@ -153,10 +153,15 @@ mod tests {
         let row = GameId::parse("store:steam:1@c:\\g").unwrap();
         let mut profiles = Profiles::load(&paths);
         let map = Ref::parse("m:isle").unwrap();
-        profiles.edit_game(&record("s:1"), |game| (game.sessions, game.played, game.last, game.teleport_lift) = (2, 60, 10, Some(1.)));
-        profiles.edit_game(&record("s:2"), |game| game.set_map(&map));
+        profiles.edit_game(&record("s:1"), |game| {
+            (game.sessions, game.played, game.played_at, game.last, game.teleport_lift) = (2, 60, 100, 10, Some(1.));
+        });
         profiles.edit_game(&record("s:2"), |game| {
-            (game.favorite, game.sessions, game.played, game.last, game.teleport_lift) = (true, 1, 5, 5, Some(2.));
+            game.opened(200);
+            game.closed(5);
+            game.set_map(&map);
+            game.favorite = true;
+            game.teleport_lift = Some(2.);
             game.set_overlay(Some(OverlayMode::Off));
         });
         profiles.edit_game(&record("s:3"), |game| game.favorite = true);
@@ -173,7 +178,8 @@ mod tests {
         let moved = Profiles::load(&paths);
         assert_eq!(moved.hidden().collect::<Vec<_>>(), [&new]);
         let game = moved.game(&row);
-        assert_eq!((game.favorite, game.sessions, game.played, game.last, game.teleport_lift), (true, 3, 65, 10, Some(1.)));
+        assert_eq!((game.favorite, game.sessions, game.played, game.teleport_lift), (true, 3, 65, Some(1.)));
+        assert_eq!((game.played_at, game.last), (200, 5));
         assert_eq!((game.overlay(), game.map()), (Some(OverlayMode::Off), Some(map)));
         let favorites: HashMap<_, _> = moved.favorites().map(|(id, record)| (id.clone(), record)).collect();
         assert_eq!(favorites[&row], Ref::parse("s:1"), "the first record's, in key order");

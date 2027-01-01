@@ -14,6 +14,7 @@ use super::{
     overlays::Menu,
     paint::{drawn_at, visible_regions},
     pins,
+    tie::Taken,
 };
 use crate::{
     Load,
@@ -54,6 +55,8 @@ pub(super) enum Grip {
     Pan,
     Turn,
     Pin(Moving),
+    /// Where the user says they stand, under the cursor.
+    Told(Taken),
 }
 
 /// A pin of the user's on its way: its tip keeps its offset from the cursor on the view, under a moving camera too.
@@ -127,14 +130,20 @@ impl Stage {
         self.focus.focus(window, cx);
         self.shown.target = None;
         self.set_menu(Menu::Closed, cx);
+        if self.taken().is_some() {
+            // On its way by a click: it is put as this press ends.
+            return;
+        }
         let pixel = self.pixel(event.position);
         // Even right after a click on it: Alt on a user's pin moves it.
         let moving = self.camera.filter(|_| event.modifiers.alt).and_then(|camera| {
             let (id, tip) = self.hit_mark_at(&camera, pixel, cx).filter(|(id, _)| pack_of(id).is_none())?;
             Some(Moving { id, cursor: event.position, grab: (tip.0 - pixel.0, tip.1 - pixel.1) })
         });
+        let told = self.camera.and_then(|camera| self.hit_told(&camera, pixel, cx));
         let grip = match moving {
             Some(moving) => Grip::Pin(moving),
+            None if let Some(taken) = told => Grip::Told(taken),
             None if event.modifiers.control => Grip::Turn,
             None => Grip::Pan,
         };
@@ -158,6 +167,10 @@ impl Stage {
     /// On a pin: found or not. On the user's own: its card. Elsewhere: a menu.
     fn pressed_right(&mut self, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let (Some(camera), Some(map)) = (self.camera, self.map(cx)) else { return };
+        if self.taken().is_some() {
+            self.drag = None;
+            return cx.notify();
+        }
         let pixel = self.pixel(event.position);
         if let Some(mark) = self.hit_mark(&camera, pixel, cx) {
             return self.board.update(cx, |board, cx| board.select_mark(mark, false, cx));
@@ -185,6 +198,11 @@ impl Stage {
             return self.dragged(event, cx);
         }
         let pixel = self.pixel(event.position);
+        let told = over && self.hit_told(&camera, pixel, cx).is_some();
+        if std::mem::replace(&mut self.shown.hovers_told, told) != told {
+            cx.notify();
+        }
+        let over = over && !told;
         let mark = if over { self.hit_mark(&camera, pixel, cx) } else { None };
         let hit = if over && mark.is_none() { self.hit(&map, &camera, pixel, cx) } else { None };
         let hovered = hit.filter(|marker| marker.count == 1).map(|marker| marker.pin);
@@ -207,7 +225,8 @@ impl Stage {
     }
 
     fn dragged(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
-        let Some(drag) = self.drag.as_mut().filter(|drag| event.pressed_button == Some(drag.button)) else {
+        let held = |drag: &&mut Drag| event.pressed_button == Some(drag.button) || matches!(drag.grip, Grip::Told(..));
+        let Some(drag) = self.drag.as_mut().filter(held) else {
             // Released outside the window: the up never came.
             self.drag = None;
             return cx.notify();
@@ -220,6 +239,7 @@ impl Stage {
         drag.last = event.position;
         match &mut drag.grip {
             Grip::Pin(moving) => moving.cursor = event.position,
+            Grip::Told(_) => {}
             Grip::Turn => return self.hand_turn(self.across(by.x), cx),
             Grip::Pan => self.hand_pan((by.x.into(), by.y.into())),
         }
@@ -244,12 +264,23 @@ impl Stage {
         cx.notify();
     }
 
-    pub(super) fn released(&mut self, event: &MouseUpEvent, cx: &mut Context<Self>) {
+    /// `over` as `moved` has it.
+    pub(super) fn released(&mut self, event: &MouseUpEvent, over: bool, cx: &mut Context<Self>) {
         let Some(drag) = self.drag.take_if(|drag| drag.button == event.button) else { return };
         let (Some(camera), Some(map)) = (self.camera, self.map(cx)) else { return };
         let by = event.position - drag.last;
         // The last move may come short of the release.
-        if drag.moved || is_drag(by) {
+        let moved = drag.moved || is_drag(by);
+        if let Grip::Told(taken) = drag.grip {
+            if !moved {
+                // A click takes it too: the next one puts it.
+                self.drag = Some(Drag { moved: true, ..drag });
+            } else if over {
+                self.put(taken, camera.to_plane(self.pixel(event.position), self.size()), cx);
+            }
+            return cx.notify();
+        }
+        if moved {
             return self.dropped(drag.grip, event.position, by.x, &camera, cx);
         }
         // A middle click is no click.
@@ -272,7 +303,7 @@ impl Stage {
                     self.turn_to(0., cx);
                 }
             }
-            Grip::Pan => {}
+            Grip::Pan | Grip::Told(..) => {}
         }
     }
 
@@ -327,8 +358,8 @@ impl Stage {
         let (board, size, moving) = (self.board.read(cx), self.size(), self.moving(camera));
         let Load::Ready(map) = &board.map else { return None };
         let open = board.selected_mark().map(|id| &**id);
-        board.marks(map).order(open).rev().find_map(|mark| {
-            let tip = camera.to_view(drawn_at(mark, moving.as_ref()), size);
+        board.marks(map).order(map, open).rev().find_map(|mark| {
+            let tip = camera.to_view(drawn_at(map, mark, moving.as_ref()), size);
             let look = Look::of(mark.id.as_ref(), open, self.shown.hovered_mark.as_deref());
             pins::on_head(tip, look.scale(), pixel).then(|| (mark.id.clone(), tip))
         })

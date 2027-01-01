@@ -51,7 +51,6 @@ function submit(): void {
             <TwSelect
                 v-model="picked"
                 :items
-                size="lg"
                 :aria-label="name"
                 :placeholder="control.options.length ? t('panel-control-choose') : t('panel-control-no-options')"
                 :disabled />
@@ -60,6 +59,7 @@ function submit(): void {
             v-if="control.apply"
             tone="accent"
             size="lg"
+            class="touch-row h-field-md!"
             :label="control.add ? t('panel-control-add') : t('panel-control-apply')"
             :disabled="disabled || draft == null"
             @click="submit" />

@@ -99,10 +99,15 @@ impl Hero {
         let engine = source.engine;
         let engines = library.engines(cx);
         let engine_name = engines.of(game).map(|engine| said(cx, &engine.name));
+        // A game with no trainer has it as the bar's button.
+        let play = (game.trained() && self.runs.read(cx).plays_alone(game)).then(|| {
+            let item = Item::new(t(cx, key::RUN_PLAY_ALONE)).icon(Icon::PlayOutline.path()).group(t(cx, key::PAGE_MENU_GAME));
+            picks(item, game, view, |hero, id, window, cx| hero.ask.update(cx, |ask, cx| ask.play_alone(id, window, cx)))
+        });
         let row = |(at, (entry, caption, icon)): (usize, (Entry, SharedString, &'static str))| {
             let item = Item::new(caption)
                 .icon(icon)
-                .when(at == 0, |item| item.group(t(cx, key::PAGE_MENU_GAME)))
+                .when(at == 0 && play.is_none(), |item| item.group(t(cx, key::PAGE_MENU_GAME)))
                 .when_some(engine_name.clone().filter(|_| engine == Some(at)), Item::group);
             match entry {
                 Entry::Source => self.source(item, game, view, cx),
@@ -113,7 +118,8 @@ impl Hero {
                 entry => picks(item, game, view, move |hero, id, window, cx| hero.pick(id, &entry, window, cx)),
             }
         };
-        source.rows(profile.hidden, cx).enumerate().map(row).collect()
+        let rows: Vec<_> = source.rows(profile.hidden, cx).enumerate().map(row).collect();
+        play.into_iter().chain(rows).collect()
     }
 
     /// `entry`, while the menu still has it: a run may have started since its row was drawn.

@@ -197,28 +197,36 @@ impl Runs {
         self.switch(id, sheet.id, (None, writes), cx);
     }
 
-    /// Turns the collection on in the game's run, in place of the one that is on; that one is turned off.
     pub fn toggle_collection(&mut self, game: &GameId, collection: u32, cx: &mut Context<Self>) {
         if let Some(id) = self.live_id(game, cx) {
             self.flip_collection(id, collection, cx);
         }
     }
 
-    /// `toggle_collection`, in the run a hotkey was bound for. One that would set nothing is not turned on.
     pub fn flip_collection(&mut self, id: RunId, collection: u32, cx: &mut Context<Self>) {
-        let Some(sheet) = self.live_sheet(id, cx) else { return };
-        let on = sheet.activated().is_some_and(|active| active.collection == collection);
-        let to = self.trainers.read(cx).profiles().trainer(&sheet.trainer).collection(collection).filter(|to| sheet.applies(to));
-        if on || to.is_some() {
-            self.switch(id, sheet.id, sheet.switched(to.filter(|_| !on)), cx);
-            self.send(id, Job::Switched(collection));
+        self.switch_collection(id, collection, None, cx);
+    }
+
+    /// A local toggle has no target state. Repeated requests for the same state succeed without writing twice.
+    pub fn switch_collection(&mut self, id: RunId, collection: u32, requested: Option<bool>, cx: &mut Context<Self>) -> bool {
+        let Some(sheet) = self.live_sheet(id, cx) else { return false };
+        let Some(target) = self.trainers.read(cx).profiles().trainer(&sheet.trainer).collection(collection) else { return false };
+        let on = sheet.collection_on(collection);
+        if requested == Some(on) {
+            return true;
         }
+        if !sheet.can_toggle(target) {
+            return false;
+        }
+        self.switch(id, sheet.id, sheet.switched((!on).then_some(target)), cx);
+        self.send(id, Job::Switched(collection));
+        true
     }
 
     fn switched(&mut self, id: RunId, collection: u32, cx: &mut Context<Self>) {
         let Some(sheet) = self.live_sheet(id, cx) else { return };
         let Some(of) = self.trainers.read(cx).profiles().trainer(&sheet.trainer).collection(collection) else { return };
-        let on = sheet.activated().is_some_and(|active| active.collection == collection);
+        let on = sheet.collection_on(collection);
         let mods = || (0..).zip(sheet.cheats()).filter(|&(at, cheat)| of.has(&cheat.id) && sheet.is_live(at)).count();
         cx.emit(RunEvent::Collection { name: of.name.as_str().into(), on: on.then(mods) });
     }

@@ -1,6 +1,23 @@
 //! An installed plugin as the app shows and drives it: `plugins` makes these, `client` hands them to the UI.
 
-use crate::{Failure, SourceId, Text};
+use std::path::Path;
+
+use crate::{Capabilities, Failure, SourceId, Text};
+
+/// Blocking operations on installed plugins. Only a successful save changes the running configuration.
+pub trait PluginHost: Send + Sync {
+    /// Startup needs no manifests or cache sizes to find enabled plugins.
+    fn enabled(&self) -> Vec<SourceId>;
+    fn list(&self) -> Vec<Installed>;
+    fn inspect(&self, pick: &Path) -> Result<Approval, Failure>;
+    /// Installs and enables exactly what the user approved.
+    fn install(&self, pick: &Path, approval: &Approval) -> Result<(), Failure>;
+    fn open(&self, id: &SourceId) -> Result<Capabilities, Failure>;
+    fn set_enabled(&self, id: &SourceId, on: bool) -> Result<(), Failure>;
+    fn remove(&self, id: &SourceId) -> Result<(), Failure>;
+    /// Returns whether the saved configuration is enabled, even if the last open failed.
+    fn set_value(&self, id: &SourceId, setting: &str, value: Value) -> Result<bool, Failure>;
+}
 
 #[derive(Clone, Debug)]
 pub struct Installed {

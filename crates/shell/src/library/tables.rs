@@ -66,15 +66,31 @@ impl Library {
         self.relink(cx);
     }
 
-    /// The user's choice of the trainer `id` uses: a catalog record's or an import's; `None` or its own is its own. `false`
-    /// when a run holds the engine it is for, or a list made meanwhile has let the game go. One of another edition of the
-    /// install uses that edition, unless a run occupies the game or the user's own executable runs one.
-    pub fn set_trainer(&mut self, id: &GameId, choice: Option<Choice>, cx: &mut Context<Self>) -> bool {
+    /// Resolve the identity the user saw, not the offer a dialog may still hold from an earlier catalog.
+    pub fn set_trainer(&mut self, id: &GameId, selected: Option<&Ref>, cx: &mut Context<Self>) -> bool {
+        let choice = match selected {
+            Some(record) => {
+                let Some(choice) = Choice::find(record, &self.catalog, &self.imports) else { return false };
+                Some(choice)
+            }
+            None => None,
+        };
+        self.link_trainer(id, choice, cx)
+    }
+
+    /// A completed import can precede its first appearance in the list.
+    pub(super) fn link_trainer(&mut self, id: &GameId, choice: Option<Choice>, cx: &mut Context<Self>) -> bool {
         let Some(game) = self.game(id) else { return false };
-        let own = game.record_id().cloned();
-        let own_engine = game.record.as_ref().and_then(|record| Some(record.trainer.as_ref()?.engine.clone()));
-        let choice = choice.filter(|choice| choice.instead_of(own.as_ref()));
-        let engine = choice.as_ref().map(|choice| choice.offer.engine.clone()).or(own_engine);
+        let own = game.record_id();
+        let engine = match (&choice, own) {
+            (Some(choice), _) => Some(choice.offer.engine.clone()),
+            (None, Some(id)) => {
+                let Some(record) = self.catalog.iter().find(|record| record.id == *id) else { return false };
+                record.trainer.as_ref().map(|offer| offer.engine.clone())
+            }
+            (None, None) => None,
+        };
+        let choice = choice.filter(|choice| choice.instead_of(own));
         if engine.as_ref().is_some_and(|engine| self.holds.holds_engine(id, engine)) {
             return false;
         }

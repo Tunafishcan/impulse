@@ -1,6 +1,7 @@
 //! The map's model: the open game's maps (its record's, then a linked or matched title's), the one chosen,
 //! loading it, and the live run both the map and the minimap follow.
 
+mod autofind;
 mod back;
 mod data;
 mod events;
@@ -8,10 +9,13 @@ mod import;
 mod minimap;
 mod nearby;
 mod offers;
+mod own;
 mod pin_here;
 mod route;
 mod shared;
 mod sync;
+mod tie;
+mod world;
 
 use std::{
     path::PathBuf,
@@ -23,6 +27,7 @@ use blocking::unblock;
 use client::{
     Registry,
     library::GameId,
+    map::{autofind::Visits, own::OwnMaps},
     media::{self, Media},
     storage::Paths,
 };
@@ -31,7 +36,7 @@ use model::{Locale, MapOffer, Ref, Session};
 
 use super::{
     board::{Abilities, Board, KeptCamera, MapChange, show},
-    live::{LiveMap, LiveRun},
+    live::{LiveMap, LiveRun, put_first},
     pictures::KeptPictures,
     player::PlayerMarker,
     screen::MapScreen,
@@ -48,6 +53,7 @@ use crate::{
 use back::Back;
 pub use events::{MapsEvent, Went};
 use route::Tracked;
+pub use tie::{FAR, TieStep};
 
 // A closed map keeps its pins this long, so opening it again soon is instant; later they are read from disk again.
 // While a trainer is live in its game, it keeps them until the run ends.
@@ -63,6 +69,7 @@ pub struct Maps {
     // The games' profiles: TELEPORT HEIGHT is the game's.
     trainers: Entity<Trainers>,
     paths: Paths,
+    own: Arc<OwnMaps>,
     board: Entity<Board>,
     live_map: Entity<LiveMap>,
     // Small copies of the user's pictures, for the card and the Nearby toast.
@@ -72,8 +79,7 @@ pub struct Maps {
     // The game whose maps are listed, and the one a trainer is live in.
     game: Option<GameId>,
     live: Option<GameId>,
-    // The record's offers, then the title's; `offers` is both.
-    native: Vec<MapOffer>,
+    // The linked or matched title's offers, for the open game only.
     discovered: Vec<MapOffer>,
     offers: Vec<MapOffer>,
     // The title whose offers `discovered` holds, and their locale.
@@ -85,9 +91,9 @@ pub struct Maps {
     owed: Option<Ref>,
     // Data demand without a desktop window, camera or tracker.
     watched: bool,
-    held_for: Option<GameId>,
-    // The minimap or the nearby toast is wanted.
-    wanted: bool,
+    // What wants the live map: its docks over the game, its pins in the game's world.
+    docked: bool,
+    standing: bool,
     // The Nearby pin's name, from TELEPORT until the live board says it moved the player.
     teleporting: Option<SharedString>,
     // The session the maps follow, and the moves made for it: a change of it ends them (`Maps::follow`).
@@ -96,6 +102,11 @@ pub struct Maps {
     back: Option<Back>,
     // The pin the player goes to; the boards hold it to draw.
     tracked: Option<Tracked>,
+    // The pins the player is at, for autofind.
+    visits: Visits,
+    _stay: Task<()>,
+    // As it was told last.
+    step: Option<TieStep>,
     camera: Option<Camera>,
     importing: Option<Task<()>>,
     _load: Task<()>,
@@ -122,7 +133,7 @@ impl Maps {
         cx.subscribe(sources, |maps, _, SourcesChanged { changed, .. }, cx| maps.sources_changed(changed, cx)).detach();
         // Whoever offers LINK A MAP reads the titles through `Maps`.
         cx.subscribe(&titles, |maps, _, _: &TitlesEvent, cx| {
-            maps.gather(cx);
+            maps.gather(false, cx);
             cx.notify();
         })
         .detach();
@@ -134,15 +145,20 @@ impl Maps {
         for board in [&board, &live_board] {
             board.update(cx, |_, cx| cx.observe_global::<MapScreen>(Board::look_changed).detach());
         }
+        cx.observe_global::<MapScreen>(Self::autofind_changed).detach();
         cx.subscribe(&live_board, Self::live_board_event).detach();
         cx.subscribe(&board, |_, _, change: &MapChange, cx| cx.emit(change.clone())).detach();
         cx.subscribe(&board, Self::board_event).detach();
-        let live_map = cx.new(|cx| LiveMap::new(registry.clone(), live_board, board.clone(), Media::Tiles.dir(paths), paths, cx));
+        let own = OwnMaps::open(paths, &registry);
+        own.set_picks(library.read(cx).local_game_ids());
+        let sources = (registry.clone(), own.clone());
+        let live_map = cx.new(|cx| LiveMap::new(sources, live_board, board.clone(), Media::Tiles.dir(paths), paths, cx));
         Self {
             registry,
             library,
             runs,
             trainers,
+            own,
             paths: paths.clone(),
             board,
             live_map,
@@ -151,7 +167,6 @@ impl Maps {
             tiles: Media::Tiles.dir(paths),
             game: None,
             live: None,
-            native: Vec::new(),
             discovered: Vec::new(),
             offers: Vec::new(),
             asked: None,
@@ -159,13 +174,16 @@ impl Maps {
             chosen: 0,
             owed: None,
             watched: false,
-            held_for: None,
-            wanted: false,
+            docked: false,
+            standing: false,
             teleporting: None,
             followed: None,
             epoch: Arc::new(()),
             back: None,
             tracked: None,
+            visits: Visits::default(),
+            _stay: Task::ready(()),
+            step: None,
             camera: None,
             importing: None,
             _load: Task::ready(()),
@@ -175,7 +193,7 @@ impl Maps {
     }
 
     fn run_event(&mut self, _: Entity<Runs>, event: &RunEvent, cx: &mut Context<Self>) {
-        if event.changes_state() {
+        if event.changes_state() || matches!(event, RunEvent::Located) {
             self.follow(cx);
         }
     }
@@ -191,9 +209,11 @@ impl Maps {
 
     fn library_event(&mut self, _: Entity<Library>, event: &LibraryEvent, cx: &mut Context<Self>) {
         // An import's progress changes no game.
-        if !matches!(event, LibraryEvent::Importing | LibraryEvent::ImportChanged) {
-            self.gather(cx);
+        if matches!(event, LibraryEvent::Importing | LibraryEvent::ImportChanged) {
+            return;
         }
+        let moved = matches!(event, LibraryEvent::Listed) && self.move_own(cx);
+        self.gather(moved, cx);
     }
 
     pub fn mapped(&self) -> bool {
@@ -244,7 +264,7 @@ impl Maps {
         self._forget = Task::ready(());
         let board = self.board.read(cx);
         if let Some(offer) = self.offers.get(self.chosen)
-            && (self.held_for != self.game || board.unloaded() || !board.requested(offer, &self.locale))
+            && (board.unloaded() || !board.requested(offer, self.game.as_ref(), &self.locale))
         {
             self.choose(self.chosen, cx);
         }
@@ -280,6 +300,7 @@ impl Maps {
         if index != self.chosen {
             self.choose(index, cx);
         }
+        self.follow_minimap(false, cx);
     }
 
     /// The board saves the map it lets go of.
@@ -294,10 +315,9 @@ impl Maps {
         if self.board.read(cx).id() != Some(&offer.id) {
             self.importing = None;
         }
-        self.held_for = self.game.clone();
-        let locale = content_locale(cx);
-        let shared = self.live_map.read(cx).board.read(cx).loaded(&offer, &locale);
-        self.board.update(cx, |board, cx| board.pending(&offer, locale, cx));
+        let (game, locale) = (self.game.clone(), content_locale(cx));
+        let shared = self.live_map.read(cx).board.read(cx).loaded(&offer, game.as_ref(), &locale);
+        self.board.update(cx, |board, cx| board.pending(&offer, game, locale, cx));
         // The minimap's copy, when it shows this map; a load of its own unless the minimap's is done.
         if self.board.update(cx, |board, cx| board.take(shared, cx)) {
             self._load = Task::ready(());
@@ -307,7 +327,7 @@ impl Maps {
     }
 
     fn load(&mut self, offer: &MapOffer, cx: &mut Context<Self>) {
-        let snapshots = self.registry.map(offer, &content_locale(cx));
+        let snapshots = self.own.load(&self.registry, self.game.as_ref(), offer, &content_locale(cx));
         let board = self.board.downgrade();
         self._load = cx.spawn(async move |_, cx| {
             let _ = show(&board, snapshots, cx).await;
@@ -323,7 +343,7 @@ impl Maps {
         let Some(offer) = self.offers.get(self.chosen).cloned() else { return };
         // A map that failed or still loads is asked again too; it has no tiles to forget yet.
         let sets = self.board.read(cx).map.ready().map_or(&[][..], |map| &map.tile_sets[..]);
-        let templates: Vec<String> = sets.iter().map(|set| set.tiles.template.clone()).collect();
+        let templates: Vec<String> = sets.iter().filter_map(|set| set.tiles.template.clone()).collect();
         self.registry.refresh(&offer.id);
         let (tiles, board) = (self.tiles.clone(), self.board.downgrade());
         // As `_load`: choosing another map or language drops it.
@@ -331,7 +351,7 @@ impl Maps {
             unblock(move || media::forget_missing(&tiles, &templates.iter().map(String::as_str).collect::<Vec<_>>())).await;
             let Ok(snapshots) = maps.update(cx, |maps, cx| {
                 cx.emit(MapsEvent::Retile);
-                maps.registry.map(&offer, &content_locale(cx))
+                maps.own.load(&maps.registry, maps.game.as_ref(), &offer, &content_locale(cx))
             }) else {
                 return;
             };
@@ -353,8 +373,7 @@ impl Maps {
             self._load = Task::ready(());
             self.board.update(cx, |board, _| board.forget());
         }
-        self.live_map.update(cx, |live, cx| live.relocalize(cx));
-        self.gather(cx);
+        self.gather(true, cx);
     }
 
     fn keep_view(&mut self, cx: &mut Context<Self>) {
@@ -370,17 +389,21 @@ impl Maps {
         self.board.update(cx, |board, cx| board.set_abilities(abilities, cx));
     }
 
-    /// The open map follows the live run of its game; the minimap the live run, wherever.
+    /// The open map follows the live run of its game, and a closed one that waits for the camera; the minimap the live run,
+    /// wherever.
     fn follow_board(&self, cx: &mut Context<Self>) {
-        let visible = self.is_open(cx) || self.board.read(cx).presenting;
-        let run =
-            self.runs.read(cx).live_run().filter(|(game, _)| visible && self.game.as_ref() == Some(*game)).map(|(_, run)| run.clone());
+        let board = self.board.read(cx);
+        let follows = |game: &GameId| {
+            let waits = board.awaits_camera() && board.game() == Some(game);
+            self.game.as_ref() == Some(game) && (self.is_open(cx) || board.presenting || waits)
+        };
+        let run = self.runs.read(cx).live_run().filter(|(game, _)| follows(game)).map(|(_, run)| run);
         self.board.update(cx, |board, cx| board.set_run(run, cx));
     }
 
     fn follow(&mut self, cx: &mut Context<Self>) {
         self.follow_board(cx);
-        let followed = self.runs.read(cx).live_run().map(|(_, run)| Arc::downgrade(&run.session));
+        let followed = self.runs.read(cx).live_run().and_then(|(_, run)| Some(Arc::downgrade(&run.trainer?.session)));
         let same = match (&self.followed, &followed) {
             (Some(was), Some(now)) => Weak::ptr_eq(was, now),
             (None, None) => true,
@@ -396,9 +419,10 @@ impl Maps {
         let live = self.runs.read(cx).live_game().cloned();
         if self.live != live {
             self.live = live;
+            self.visits = Visits::default();
             self.forget_later(cx);
         }
-        self.follow_minimap(cx);
+        self.follow_minimap(false, cx);
         self.reconcile(cx);
     }
 

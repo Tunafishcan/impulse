@@ -82,7 +82,10 @@ fn a_map_keeps_what_its_scope_reaches_and_finds_its_groups() {
     let map = map(&scope(), sample()).unwrap();
     assert_eq!(map.tile_sets.len(), 1, "the tile set off the plugin's hosts is left out");
     let tiles = &map.tile_sets[0].tiles;
-    assert_eq!((tiles.template.as_str(), tiles.bounds.map(|[low, _]| low.x)), ("plugin-t://a.tiles.io/{z}/{x}/{y}.jpg", Some(0.25)));
+    assert_eq!(
+        (tiles.template.as_deref().unwrap(), tiles.bounds.map(|[low, _]| low.x)),
+        ("plugin-t://a.tiles.io/{z}/{x}/{y}.jpg", Some(0.25))
+    );
     assert_eq!(map.categories[0].id, "loot");
     let groups = &map.categories[0].groups;
     assert_eq!(groups[0].icon, Some(model::Icon::Image { url: "plugin-t://a.tiles.io/sprite.png".into(), cell: Some([32, 0, 32, 32]) }));

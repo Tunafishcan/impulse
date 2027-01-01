@@ -18,10 +18,10 @@ Small Windows and I/O crates; what each may name is `GRAPH`'s. Each is data in, 
 - `firewall`: a rule is added for Private and Domain only, never Public; the path goes into the elevated script as base64, never as text.
 - `hidden`: a program runs in a kill-on-close job, started suspended until it is in it.
 - `journal`: `init` first in `main`; one line per message, the profile path scrubbed.
-- `logo`: `ico()`, `svg()` and `BEAT` make `crates/app/assets`' icon files, the panel's favicon and `beat.ts`: edit the drawing, then `IMPULSE_BLESS=1 cargo test -p checks brand_files`.
+- `logo`: `ico()`, `svg()`, `png()` and `BEAT` make `crates/app/assets`' icon files, `.github/media/logo.png` (the app catalogs'), the panel's favicon and `beat.ts`: edit the drawing, then `IMPULSE_BLESS=1 cargo test -p checks brand_files`.
 
 ## Traps
-- `keyhook`: a key the hook hides is gone from raw input too, a button or a notch is not (measured on Windows 11): a game reading raw input still gets a click we hide.
+- `keyhook`: a key the hook hides is gone from raw input too, a button or a notch is not (measured on Windows 11): a game reading raw input still gets a click we hide, unless our DLL in it takes the button out (`WorldAim::button`).
 - `keyhook`: under Wine the hook's thread asks for a message every 3 s (`BEAT`): without it 4 of 9 chords sent all at once 6 s apart lost their later keys (measured).
 - `tray::claim` is the single-instance mutex, skipped by `app` in a debug build; an update's restart is waited for, not woken.
 - A `WindowIcon` lives while its window shows it: the next is set before the old drops. The tray keeps its own copy of the picture.

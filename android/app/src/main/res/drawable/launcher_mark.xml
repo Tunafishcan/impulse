@@ -18,7 +18,7 @@
             M400 496h.01M432 496h.01M464 496h.01M496 496h.01
             M432 528h.01M464 528h.01
             M432 560h.01M464 560h.01"
-        android:strokeColor="#C6FF3D"
+        android:strokeColor="#34D399"
         android:strokeLineCap="round"
         android:strokeWidth="26" />
     <path

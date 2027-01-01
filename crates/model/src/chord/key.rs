@@ -36,6 +36,10 @@ pub struct Modifiers {
 }
 
 impl Modifiers {
+    const fn of(bits: u8) -> Self {
+        Self { control: bits & CONTROL != 0, alt: bits & ALT != 0, shift: bits & SHIFT != 0, win: bits & WIN != 0 }
+    }
+
     const fn bits(self) -> u8 {
         const fn bit(on: bool, bit: u8) -> u8 {
             if on { bit } else { 0 }
@@ -49,7 +53,7 @@ impl Modifiers {
             .iter()
             .filter(|&&(_, sides, generic)| sides.iter().any(|&side| held(side)) || generic.is_some_and(&held))
             .fold(0, |all, &(bit, ..)| all | bit);
-        Self { control: bits & CONTROL != 0, alt: bits & ALT != 0, shift: bits & SHIFT != 0, win: bits & WIN != 0 }
+        Self::of(bits)
     }
 }
 
@@ -68,21 +72,40 @@ impl Key {
     /// `None` without a modifier and exactly one key, or with a mouse button or wheel notch: a lone key
     /// would be taken from every app.
     pub fn from_vks(vks: impl IntoIterator<Item = u8>) -> Option<Self> {
+        Self::any(vks).filter(|key| key.modifiers != 0 && !super::mouse::is_mouse(key.vk))
+    }
+
+    /// A lone key or a mouse button too, for a hotkey bound only while it is waited for.
+    pub fn any(vks: impl IntoIterator<Item = u8>) -> Option<Self> {
         let (mut modifiers, mut key) = (0, None);
         for vk in vks {
             match modifier(vk) {
                 Some(bit) => modifiers |= bit,
-                None if vk == 0 || super::mouse::is_mouse(vk) || key.replace(vk).is_some() => return None,
+                None if vk == 0 || key.replace(vk).is_some() => return None,
                 None => {}
             }
         }
-        Some(Self { modifiers, vk: key? }).filter(|key| key.modifiers != 0)
+        Some(Self { modifiers, vk: key? })
     }
 
     /// The modifiers by their left keys, then the key.
     pub fn vks(self) -> impl Iterator<Item = u8> {
         let modifiers = MODIFIERS.into_iter().filter(move |&(bit, ..)| self.modifiers & bit != 0).map(|(_, [left, _], _)| left);
         modifiers.chain([self.vk])
+    }
+
+    /// Its modifiers, and the key without them.
+    pub fn parts(self) -> (Modifiers, Self) {
+        (Modifiers::of(self.modifiers), Self { modifiers: 0, ..self })
+    }
+
+    pub fn chord(self) -> Option<Chord> {
+        Chord::from_vks(&self.vks().map(u16::from).collect::<Vec<_>>())
+    }
+
+    /// The mouse button of it, by its virtual key.
+    pub fn button(self) -> Option<u8> {
+        Some(self.vk).filter(|&vk| super::mouse::is_mouse(vk))
     }
 
     /// Whether the down of `vk` fires it, given which keys are `held`: the held modifiers are exactly its own.
@@ -107,6 +130,22 @@ pub enum Trigger {
 }
 
 impl Trigger {
+    /// Of one of the app's own keys: a lone one fires whatever else is held, as the player runs.
+    pub fn of(key: Key) -> Self {
+        match key.modifiers {
+            0 => key.chord().map_or(Trigger::Key(key), Trigger::Chord),
+            _ => Trigger::Key(key),
+        }
+    }
+
+    /// It needs the mouse hook.
+    pub fn uses_mouse(self) -> bool {
+        match self {
+            Trigger::Chord(chord) => chord.uses_mouse(),
+            Trigger::Key(key) => key.button().is_some(),
+        }
+    }
+
     /// Whether the press meant for either fires the other too, the two alone in `keyhook::Matcher`: the longest of the
     /// chords held wins, so a chord fires with another only when they hold the same keys; a key fires whatever the chords do.
     pub fn co_fires(self, other: Trigger) -> bool {

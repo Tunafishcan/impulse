@@ -3,29 +3,28 @@
 
 use std::rc::Rc;
 
-use gpui_kit::{
-    AnyElement, App, ElementId, Entity, IntoElement, Pixels, SharedString,
-    base::Align,
-    component::{h_flex, v_flex},
-    prelude::*,
-    px,
-};
+use gpui_kit::{AnyElement, App, ElementId, Entity, IntoElement, Pixels, SharedString, base::Align, component::v_flex, prelude::*, px};
 use i18n::Key;
 use tweak_ui::{
-    Text, tokens,
-    widgets::{Side, Size, Slider, icon, icon_button, menu_control, popover, switch, text},
+    tokens,
+    widgets::{Side, icon, icon_button, menu_control, popover},
 };
 
 use super::{Docks, Spec};
 use crate::{
     hotkeys::{GlobalCap, caption},
     settings::{Prefs, Settings},
-    ui::{assets::Icon, key, menu::menu_title, text::t},
+    ui::{
+        assets::Icon,
+        key,
+        menu::menu_title,
+        text::t,
+        tweaks::{stops, toggle},
+    },
 };
 
 /// Wide enough for a row's words beside its control.
 pub const WIDTH: Pixels = px(340.);
-const SLIDER: f32 = 96.;
 
 type Rows = Rc<dyn Fn(&App) -> Vec<AnyElement>>;
 
@@ -70,11 +69,7 @@ pub fn pref<T: 'static>(settings: &Entity<Settings>, change: impl Fn(&mut Prefs,
 /// A setting on or off; `set` is given the new value.
 pub fn switch_row(id: &'static str, label: Key, on: bool, set: impl Fn(bool, &mut App) + 'static, cx: &App) -> AnyElement {
     let name = t(cx, label);
-    let toggle = switch(id, name.clone(), on, cx).size(Size::Sm).on_press(move |_, window, cx| {
-        set(!on, cx);
-        // The HUD is drawn cached: the change shows once the window draws anew.
-        window.refresh();
-    });
+    let toggle = toggle(id, name.clone(), on, set, cx);
     menu_control((ElementId::from(id), "name"), name, toggle, cx).into_any_element()
 }
 
@@ -88,18 +83,8 @@ pub fn stops_row<T: Copy + Into<u32> + 'static>(
     set: impl Fn(T, &mut App) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let tk = tokens(cx);
     let name = t(cx, label);
-    let last = options.len().saturating_sub(1);
-    let at = options.iter().enumerate().min_by_key(|(_, option)| (**option).into().abs_diff(now.into())).map_or(0, |(at, _)| at);
-    let slider = Slider::new(id, name.clone(), at as f32, (0., last as f32), move |value, window, cx| {
-        set(options[(value.round() as usize).min(last)], cx);
-        window.refresh();
-    })
-    .steps(options.len() as u8)
-    // Ticks are as wide as they are, so the row's end is theirs; a track takes a width.
-    .when(!tk.character.ticks, |slider| slider.w(px(SLIDER)));
-    let control = h_flex().flex_none().gap(tk.u(2.)).child(text(Text::Meta, shown, cx).text_color(tk.color.text_3)).child(slider);
+    let control = stops(id, name.clone(), options, now, shown, set, cx);
     menu_control((ElementId::from(id), "name"), name, control, cx).into_any_element()
 }
 

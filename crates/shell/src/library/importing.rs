@@ -71,7 +71,7 @@ impl Library {
         let steps = self.registry.import(source, path.clone());
         let doing = Doing::Import { game: game.clone(), source: source.clone() };
         self.follow(path, doing, steps, cx, move |library, imported, cx| {
-            let linked = game.is_some_and(|game| library.set_trainer(&game, Some(Choice::imported(&imported)), cx));
+            let linked = game.is_some_and(|game| library.link_trainer(&game, Some(Choice::imported(&imported)), cx));
             Done::Imported { imported, linked }
         });
     }

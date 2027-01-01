@@ -40,6 +40,6 @@ The remote panel: a Vue page `remote` embeds from `web/panel/dist`, on tweak-ui'
 ## Decisions
 - Two layouts by `useWide` (900 px): the phone's (bottom bar, library drawer, one column, no hotkey caps: the keys are pressed elsewhere) and the wide one (library sidebar, cards, two columns from 1280 px).
 - A phone filters by a collection and turns it on or off; the PC makes, changes and deletes them. They are a view of their own, so an edit on the PC renews no sheet and drops no draft.
-- `pnpm dev` plays the app (`/?demo`) and answers commands locally. Fixtures and their generators live in `demo/`, outside `src/`.
+- `pnpm dev` plays the app (`/?demo`) and answers commands locally. Fixtures live in `demo/`, outside `src/`; the themes come from `crates/checks/examples/demo_themes.rs` (`pnpm demo-theme`).
 - A closed map stays mounted, hidden and inert behind the trainer with its watch, until the block or the game changes. Reopening a large scene reads nothing.
 - The marker artwork and geometry come from the desktop (`IMPULSE_BLESS=1 cargo test -p shell panel_marker_art`); Canvas and SVG drawing stay platform-specific.

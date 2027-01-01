@@ -19,6 +19,7 @@ use std::{path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 pub use client::map::{Pinned, Place, listing::Marks, plane};
 use client::{
+    library::GameId,
     map::{
         Located,
         listing::Search,
@@ -26,19 +27,19 @@ use client::{
     },
     storage::Paths,
 };
-use gpui_kit::{App, Context, Entity, EventEmitter, Subscription};
-use model::{Failure, Icon, Locale, Map, Point, Ref};
+use gpui_kit::{App, Context, Entity, EntityId, EventEmitter, SharedString, Subscription};
+use model::{Camera, Failure, Icon, Locale, Map, Point, Ref};
 
 use super::{markers::GroupIcon, pictures::icons::Icons, screen::MapScreen};
 use crate::{
     Load,
-    run::{Fix, Lease, Run},
+    run::{Fix, Lease, MapRun},
 };
 pub use groups::{GroupEdit, Home};
 pub use load::show;
 pub use media::{Attach, Target};
 pub use packs::{Changed, Compare};
-pub use spot::{Found, Spot, Then};
+pub use spot::{Spot, Then};
 pub use teleport::Abilities;
 
 // How often the open map wants the player's position, and the minimap, which follows the player.
@@ -51,6 +52,14 @@ pub enum BoardEvent {
     /// The player moved, or was lost (`fix` false: the position is the last one); only the stage draws where. A notify
     /// tells whether there is a player at all.
     Moved { fix: bool },
+    /// The player looks another way, where they were.
+    Turned,
+    /// `map`, one of the user's with no place in the game yet, was shown while the camera is where it is.
+    Begun { map: Ref, camera: Camera },
+    /// The camera was told again, or lost, while the map has no place in the game.
+    Sighted,
+    /// The user says that on `map` the player, where the camera is, stands `at` this point.
+    Stood { map: Ref, camera: Camera, at: Point },
     /// What shows changed: filters, layers, the search, found pins.
     Filtered,
     /// A pin or a mark of the user's was opened or closed.
@@ -63,8 +72,8 @@ pub enum BoardEvent {
     Bring { to: Point, close: bool },
     /// The trainer moved the player to `to`, from where the run's last fix with its height had them.
     Teleported { to: [f64; 3], from: Option<[f64; 3]> },
-    /// `Then::Found` marked a pin.
-    Found(Found),
+    /// `Then::Mark` marked a pin found.
+    Found(SharedString),
     /// A pin of the user's was deleted, to say so: what shows came with `Filtered`.
     MarkDeleted,
     /// TRACK THIS PIN (`None`: STOP): `Maps` owns what is tracked.
@@ -102,10 +111,15 @@ pub enum MapChange {
 
 impl EventEmitter<MapChange> for Board {}
 
+/// A map, the game it is for, its language and its revision.
+type Asked<'a> = (&'a Ref, Option<&'a GameId>, &'a Locale, Option<&'a str>);
+
 pub struct Board {
     paths: Paths,
-    // The shown map's (its saved state is kept under it) and its locale: boards share a copy only when both match.
+    // The shown map's (its saved state is kept under it), its game, which the user may tie it to, and its locale: boards
+    // share a copy only when all match.
     id: Option<Ref>,
+    game: Option<GameId>,
     // What the source calls it, kept with the state for lists that cannot ask.
     title: String,
     locale: Option<Locale>,
@@ -124,13 +138,15 @@ pub struct Board {
     /// The place whose card is open.
     pub card: Option<Place>,
     draft: Option<(Rc<str>, PinEdit)>,
-    run: Option<Run>,
+    run: Option<MapRun>,
     // Queued moves hold only a weak reference to this run's generation.
     run_id: Arc<u32>,
     pub(super) route_id: u32,
     pub(super) presenting: bool,
     // The last fix on this map, and whether the tracker places the player there now.
     pub(super) player: Option<Fix>,
+    // Who told it: another tracker counts from elsewhere.
+    told_by: Option<EntityId>,
     pub(super) fixed: bool,
     // What went wrong last, shown on the map.
     pub note: Option<Failure>,
@@ -154,7 +170,7 @@ pub struct Board {
     waiting: Option<Then>,
     // What `Maps` tracks, as this board draws it.
     route: Option<course::Route>,
-    _fixes: Option<(Lease, Subscription)>,
+    _fixes: Option<(Lease, Vec<Subscription>)>,
 }
 
 impl Board {
@@ -172,6 +188,7 @@ impl Board {
         Self {
             paths,
             id: None,
+            game: None,
             title: String::new(),
             locale: None,
             revision: None,
@@ -189,6 +206,7 @@ impl Board {
             route_id: 0,
             presenting: false,
             player: None,
+            told_by: None,
             fixed: false,
             note: None,
             lift: 0.,
@@ -210,8 +228,12 @@ impl Board {
         self.id.as_ref()
     }
 
-    pub fn asked(&self) -> Option<(&Ref, &Locale, Option<&str>)> {
-        Some((self.id.as_ref()?, self.locale.as_ref()?, self.revision.as_deref()))
+    pub fn game(&self) -> Option<&GameId> {
+        self.game.as_ref()
+    }
+
+    pub fn asked(&self) -> Option<Asked<'_>> {
+        Some((self.id.as_ref()?, self.game.as_ref(), self.locale.as_ref()?, self.revision.as_deref()))
     }
 
     pub fn icon<'a>(&'a self, face: Option<&'a Face>, cx: &'a App) -> GroupIcon<'a> {

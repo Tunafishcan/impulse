@@ -102,12 +102,79 @@ fn the_overlays_own_key_is_never_without_one() {
     assert!(store.choose(&overlay, Choice::Bound(chord(&[0xA2, 0x70]))));
     assert_eq!(store.global(Global::Overlay), Key::from_vks([0xA2, 0x70]));
     store.unset(&Scope::Global);
-    assert_eq!(store.global(Global::Overlay), Some(Global::Overlay.default_key()));
+    assert_eq!(store.global(Global::Overlay), Global::Overlay.default_key());
     assert_eq!(store.global(Global::Minimap), None);
     assert!(store.chose(&Scope::Global));
     store.reset(&Scope::Global);
-    assert_eq!(store.global(Global::Minimap), Some(Global::Minimap.default_key()));
+    assert_eq!(store.global(Global::Minimap), Global::Minimap.default_key());
     assert!(!store.chose(&Scope::Global));
+}
+
+#[test]
+fn editing_keys_are_temporary_and_clash_on_rebind() {
+    let paths = temp_paths();
+    let mut store = Store::load(&paths);
+    for global in Global::EDIT {
+        let now = Pinning { aiming: true, editing: false, wheel: true };
+        assert!(!global.active(now) && global.active(Pinning { editing: true, ..Pinning::default() }));
+        assert_eq!(global.active(Pinning { editing: true, ..now }), global == Global::PinCancel);
+    }
+    assert!(!store.choose(&Target::Global(Global::PinCancel), Choice::Unbound));
+    let left = Target::Global(Global::PinLeft);
+    assert!(!store.choose(&left, Choice::Bound(chord(&[4]))));
+    assert!(!store.choose(&Target::Global(Global::PinWheel), Choice::Bound(chord(&[0x0A]))), "a notch cannot be held");
+    assert!(store.choose(&left, Choice::Bound(chord(&[0x27]))));
+    let clashes = Store::load(&paths).clashes([]);
+    assert_eq!(clashes[&left], [Target::Global(Global::PinRight)]);
+}
+
+#[test]
+fn every_default_is_a_key_its_own_hotkey_takes() {
+    let paths = temp_paths();
+    let mut store = Store::load(&paths);
+    for global in Global::ALL {
+        let default = global.default_key();
+        assert_eq!(store.global(global), default, "{global:?}");
+        let Some(key) = default else { continue };
+        assert!(store.choose(&Target::Global(global), Choice::Bound(key.chord().unwrap())), "{global:?}");
+        assert_eq!(Store::load(&paths).global(global), default, "{global:?}");
+    }
+    assert!(!store.choose(&Target::Global(Global::PinLeft), Choice::Bound(chord(&[0xA0]))), "a modifier is only Faster's");
+}
+
+#[test]
+fn faster_clashes_on_either_shift_until_it_has_another_key() {
+    let mut store = Store::load(&temp_paths());
+    let trainer = Ref::parse("s:t").unwrap();
+    let faster = Target::Global(Global::PinFast);
+    let clashes = |store: &Store, vk: u16| {
+        let (cheats, slots) = ([cheat("c", Vec::new())], [vec![Some(chord(&[vk]))]]);
+        let bound = Bound { trainer: &trainer, cheats: &cheats, slots: &slots, values: &[Vec::new()], collections: Vec::new(), live: true };
+        store.clashes([bound]).get(&faster).map_or(0, Vec::len)
+    };
+    assert_eq!([0xA0, 0xA1].map(|vk| clashes(&store, vk)), [1, 1]);
+    assert!(store.choose(&faster, Choice::Bound(chord(&[b'Q'.into()]))));
+    assert_eq!([0xA0, 0xA1].map(|vk| clashes(&store, vk)), [0, 0]);
+    assert!(store.choose(&faster, Choice::Default));
+    assert_eq!([0xA0, 0xA1].map(|vk| clashes(&store, vk)), [1, 1]);
+}
+
+#[test]
+fn the_key_that_puts_a_pin_may_be_a_lone_one_and_fires_as_the_player_runs() {
+    let paths = temp_paths();
+    let mut store = Store::load(&paths);
+    let put = Target::Global(Global::PinPut);
+    let fires = |store: &Store| store.global(Global::PinPut).map(Trigger::of);
+    assert_eq!(fires(&store), Some(Trigger::Chord(chord(&[2]))));
+    for lone in [4, 70] {
+        assert!(store.choose(&put, Choice::Bound(chord(&[lone]))));
+        assert_eq!(fires(&Store::load(&paths)), Some(Trigger::Chord(chord(&[lone]))));
+    }
+    // With the right Ctrl: the left one fires it too.
+    assert!(store.choose(&put, Choice::Bound(chord(&[0xA3, 2]))));
+    assert!(matches!(fires(&store), Some(Trigger::Key(key)) if key.pressed(2, |vk| vk == 0xA2) && key.pressed(2, |vk| vk == 0xA3)));
+    assert!(!store.choose(&put, Choice::Unbound));
+    assert!(!store.choose(&Target::Global(Global::PinThere), Choice::Bound(chord(&[4]))));
 }
 
 #[test]

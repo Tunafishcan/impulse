@@ -24,7 +24,7 @@ const on = computed(() => {
 
 <template>
     <div class="flex min-w-0 flex-col justify-center">
-        <span v-if="game.blocked && !isRunning(run, game)" class="type-hint line-clamp-2 text-fg-3">{{ game.blocked }}</span>
+        <span v-if="game.blocked && !isRunning(run, game) && since === null" class="type-hint line-clamp-2 text-fg-3">{{ game.blocked }}</span>
         <template v-else>
             <TwEyebrow as="span" class="max-w-full truncate">
                 {{ t('panel-session') }}<template v-if="on"> · {{ t('panel-session-on', on) }}</template>

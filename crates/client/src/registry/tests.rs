@@ -1,5 +1,9 @@
+use std::path::PathBuf;
+
 use futures::{FutureExt, executor::block_on};
-use model::{Clear, Source, Text};
+use model::{
+    AccountMaps, Caches, Clear, Downloads, Folder, Folders, Games, ImportKind, ImportStep, Imported, Imports, Maps, Source, Store, Text,
+};
 use parking_lot::Mutex;
 
 use super::*;
@@ -183,9 +187,9 @@ fn a_ref_reaches_its_own_source_and_an_unknown_one_fails() {
     registry.refresh(&Ref::parse("b:m").unwrap());
     assert!(a.logged().is_empty());
     assert_eq!(b.logged(), ["clear b:s", "refresh b:m"]);
-    let set = block_on(registry.set_folder(&Ref::parse("b:f").unwrap(), "x".into()));
+    let set = block_on(registry.set_folder(&Ref::parse("b:f").unwrap(), "x".into()).unwrap());
     assert!(matches!(set.status, Ok(Text::Plain(name)) if name == "b"));
-    assert!(block_on(registry.set_folder(&Ref::parse("c:f").unwrap(), "x".into())).status.is_err());
+    assert!(registry.set_folder(&Ref::parse("c:f").unwrap(), "x".into()).is_none());
 }
 
 #[test]

@@ -1,5 +1,6 @@
 //! The map's `⋯` menu.
 
+use client::map::autofind::{Settings, WITHIN};
 use gpui_kit::{
     AnyView, App, Context, Div, ElementId, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Render, SharedString, Stateful,
     WeakEntity, Window,
@@ -14,7 +15,7 @@ use gpui_kit::{
 use i18n::{Arg, Key};
 use tweak_ui::{
     Role, Text, tokens,
-    widgets::{Press, Size, Variant, anchor, caption, icon, keycap, menu_control, pressable, rule, text, text_field},
+    widgets::{Press, Size, Variant, anchor, caption, icon, keycap, menu_control, pressable, rule, setting_row, text, text_field},
 };
 
 use super::{
@@ -22,7 +23,10 @@ use super::{
     board::{Board, BoardEvent},
     decimal,
     packs::{PackExport, PackImport},
+    pins::{metres, slider},
+    screen::MapScreen,
     stage::Stage,
+    tie::Tie,
 };
 use crate::{
     Load,
@@ -33,6 +37,7 @@ use crate::{
         menu::menu_title,
         redraw_on,
         text::{t, text as said, tf},
+        tweaks::{titled, toggle},
     },
 };
 
@@ -42,6 +47,7 @@ const FIELD: f32 = 72.;
 
 pub struct More {
     maps: Entity<Maps>,
+    tie: Entity<Tie>,
     board: Entity<Board>,
     // TELEPORT HEIGHT, kept as typed: a teleport may come before the field loses the focus.
     lift: Entity<InputState>,
@@ -62,7 +68,14 @@ pub struct More {
 impl EventEmitter<MapEvent> for More {}
 
 impl More {
-    pub fn new(maps: Entity<Maps>, caps: [AnyView; 2], fallback: FocusHandle, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        maps: Entity<Maps>,
+        tie: Entity<Tie>,
+        caps: [AnyView; 2],
+        fallback: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let board = maps.read(cx).board().clone();
         let lift = cx.new(|cx| InputState::new(window, cx).default_value(board.read(cx).lift().to_string()));
         cx.subscribe_in(&lift, window, Self::lift_event).detach();
@@ -72,6 +85,7 @@ impl More {
         redraw_on(&[&maps], cx);
         Self {
             maps,
+            tie,
             board,
             lift,
             caps,
@@ -210,6 +224,23 @@ impl More {
             .child(text(Text::Hint, t(cx, key::MAP_TELEPORT_HEIGHT_HINT), cx).text_color(tk.color.text_4))
     }
 
+    fn autofind(&self, cx: &App) -> Div {
+        let tk = tokens(cx);
+        let Settings { on, within } = MapScreen::get(cx).autofind;
+        let set = |on, cx: &mut App| MapScreen::edit(|screen| screen.autofind.on = on, cx);
+        let switch = toggle(key::MAP_AUTOFIND.0, t(cx, key::MAP_AUTOFIND), on, set, cx);
+        let distance = on.then(|| {
+            let set = |within, cx: &mut App| MapScreen::edit(|screen| screen.autofind.within = within, cx);
+            slider(key::MAP_AUTOFIND_WITHIN, None, &WITHIN, within, metres(within, cx), set, cx)
+        });
+        v_flex()
+            .gap(tk.u(1.))
+            .px(tk.u(2.5))
+            .py(tk.u(1.5))
+            .child(setting_row(titled(key::MAP_AUTOFIND, Some(key::MAP_AUTOFIND_HELP), cx), switch, cx))
+            .children(distance)
+    }
+
     /// What goes out of the map and comes into it. `up`: a map shows; off, `unavailable` alone would leave a click's
     /// handler on.
     fn data(&self, up: bool, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -267,15 +298,34 @@ impl Render for More {
         let refresh = self
             .item("map-refresh", t(cx, key::MAP_REFRESH), cx)
             .on_press(cx.listener(|more, _, _, cx| more.maps.update(cx, |maps, cx| maps.refresh(cx))));
+        let own = self.maps.read(cx).chosen_own();
+        let tied = board.map.ready().is_some_and(|map| map.tied_to.is_some());
+        let mend = (board.ties(cx).is_some() && !board.asks_place()).then(|| {
+            self.item("map-tie-mend", t(cx, key::MAP_TIE_MEND), cx).on_press(cx.listener(|more, _, window, cx| {
+                more.close(window, cx);
+                more.tie.update(cx, |tie, cx| tie.check(cx));
+                more.board.update(cx, |board, cx| board.bring_player(cx));
+            }))
+        });
+        let untie = tied.then(|| {
+            self.item("map-untie", t(cx, key::MAP_UNTIE), cx).on_press(cx.listener(|more, _, window, cx| {
+                more.close(window, cx);
+                more.maps.update(cx, |maps, cx| maps.untie(cx));
+            }))
+        });
         v_flex()
             .when(tracks, |menu| menu.child(self.pins(board, cx)).child(rule(cx)))
             .when(lifts, |menu| menu.child(self.lift_row(cx)))
+            // An own map has pins of the user's alone.
+            .when(tracks && !own, |menu| menu.child(self.autofind(cx)))
             .child(menu_title(key::MAP_KEYS_MAP, cx))
             .children(keys)
             .child(rule(cx))
             .child(self.data(up, cx))
             .child(rule(cx))
-            .child(refresh)
+            .when(!own, |menu| menu.child(refresh))
+            .children(mend)
+            .children(untie)
             .when(!self.docked, |menu| menu.child(self.tour(up, cx)))
     }
 }
@@ -288,8 +338,9 @@ enum Pin {
 
 /// The map's keys, fixed (`keys.rs`), and their caps: FOLLOW only where the trainer places the player, TELEPORT where it
 /// teleports.
-const MAP_KEYS: [(Key, Key); 8] = [
+const MAP_KEYS: [(Key, Key); 9] = [
     (key::MAP_SIDEBAR, key::MAP_SIDEBAR_KEY),
+    (key::OVERLAY_WORLD, key::WORLD_SIDEBAR_KEY),
     (key::MAP_FIND, key::MAP_SEARCH_KEY),
     (key::MAP_FOLLOW, key::MAP_FOLLOW_KEY),
     (key::MAP_MARK_FOUND, key::MAP_FOUND_KEY),

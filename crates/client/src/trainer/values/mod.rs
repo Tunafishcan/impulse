@@ -104,7 +104,10 @@ impl Sheet {
 
     /// What a run starts with of the kept `values`, one per variable; none whose parent stays off, as `set` refuses it.
     pub fn restorable(&self, values: &Values) -> Vec<(usize, f64)> {
-        let kept = self.valid(values).filter(|&(i, value)| self.restores(i) && (self.resent(i) || self.held(i, value)));
+        let kept = (0..self.cheats.len()).filter_map(|i| {
+            let value = self.valid_value(i, values)?;
+            (self.restores(i) && (self.resent(i) || self.held(i, value))).then_some((i, value))
+        });
         let mut on = vec![false; self.cheats.len()];
         let comes = |&(i, value): &(usize, f64)| {
             let ready = self.cheats[i].parent.is_none() || self.parent(i).is_some_and(|at| on[at]);
@@ -158,18 +161,23 @@ impl Sheet {
         values.filter(move |&(i, _)| self.cheats[i].key.as_deref().is_none_or(|key| taken.insert(key)))
     }
 
-    fn valid<'a>(&'a self, values: &'a Values) -> impl Iterator<Item = (usize, f64)> + 'a {
-        self.cheats.iter().enumerate().filter_map(|(i, cheat)| {
-            let value = *values.get(&cheat.id)?;
-            if !in_options(cheat, value) {
-                return None;
-            }
-            Some((i, settle(cheat, value)?))
-        })
+    fn valid_value(&self, index: usize, values: &Values) -> Option<f64> {
+        let cheat = &self.cheats[index];
+        let value = *values.get(&cheat.id)?;
+        if !in_options(cheat, value) {
+            return None;
+        }
+        settle(cheat, value)
+    }
+
+    /// The saved value this release would actually apply. Invalid options remain members without a value.
+    pub fn wanted_value(&self, index: usize, values: &Values) -> Option<f64> {
+        self.defaults[index]?;
+        self.valid_value(index, values)
     }
 
     pub(super) fn wanted<'a>(&'a self, values: &'a Values) -> impl Iterator<Item = (usize, f64)> + 'a {
-        self.valid(values).filter(|&(i, _)| self.defaults[i].is_some())
+        (0..self.cheats.len()).filter_map(|i| Some((i, self.wanted_value(i, values)?)))
     }
 
     fn reset_value(&self, index: usize) -> Option<f64> {

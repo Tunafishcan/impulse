@@ -62,6 +62,8 @@ impl Coverage {
 #[derive(Default)]
 struct Message {
     empty: bool,
+    /// What a bare reference formats: a message of attributes only has none.
+    valued: bool,
     variables: BTreeSet<String>,
     /// Those its comment names (`# Optional selector: $count`): given by the code, which a translation may use too.
     optional: BTreeSet<String>,
@@ -91,7 +93,8 @@ fn read(ftl: &str) -> (BTreeMap<String, Vec<Message>>, Vec<String>) {
         let optional = optional.filter(|name| !name.is_empty()).map(str::to_owned).collect();
         let own = attributes.iter().map(|attribute| attribute.id.name.to_owned()).collect();
         let outdated = lines().any(|line| line.starts_with(OUTDATED));
-        let mut message = Message { empty: value.as_ref().is_none_or(blank), optional, attributes: own, outdated, ..Message::default() };
+        let (valued, empty) = (value.is_some(), value.as_ref().is_none_or(blank));
+        let mut message = Message { empty, valued, optional, attributes: own, outdated, ..Message::default() };
         for pattern in value.iter().chain(attributes.iter().map(|attribute| &attribute.value)) {
             walk_pattern(pattern, &mut message);
         }
@@ -131,11 +134,11 @@ fn reference(id: &str, attribute: Option<&fluent_syntax::ast::Identifier<&str>>)
     attribute.map_or_else(|| id.to_owned(), |attribute| format!("{id}.{}", attribute.name))
 }
 
-/// A message or term `given` has, and the attribute it names.
+/// A message or term `given` has, and the attribute it names, else its value.
 fn resolves(reference: &str, given: &BTreeMap<String, Vec<Message>>) -> bool {
     match reference.split_once('.') {
         Some((id, attribute)) => given.get(id).is_some_and(|found| found[0].attributes.contains(attribute)),
-        None => given.contains_key(reference),
+        None => given.get(reference).is_some_and(|found| found[0].valued),
     }
 }
 

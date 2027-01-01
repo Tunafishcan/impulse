@@ -13,10 +13,11 @@ use std::{
 };
 
 use launchers::Found;
-use model::{AppKind, Ref, StoreId};
+use model::{AppKind, Origin, Ref, StoreId};
 
 use super::{
     Game, GameId, Library, Release, Stamp, Support, by_name,
+    edition::known_by,
     game::{Title, store, title},
 };
 use crate::{
@@ -44,34 +45,27 @@ impl Installs {
     }
 }
 
-/// Whether the launchers' installs, or the builds of the games there, are no longer the last scan's (blocking: reads
-/// them all).
-pub fn changed(all: &[model::Game], paths: &Paths) -> bool {
-    !installs::unchanged(paths, &launchers::scan(all))
-}
-
-/// Reads the launchers and the picked executables now (blocking; minutes on a cold disk with hundreds of games). The
-/// installs to keep come only with a catalog: kept without one, they would lose the records they match.
-pub fn scan(all: &Arc<Vec<model::Game>>, picked: &PickedSnapshot, paths: &Paths) -> (Library, Option<Installs>) {
+/// The activation probe and a full refresh read the launchers once. Only an unchanged probe returns `None`.
+pub fn scan(
+    all: &Arc<Vec<model::Game>>,
+    picked: &PickedSnapshot,
+    paths: &Paths,
+    only_changed: bool,
+) -> Option<(Library, Option<Installs>)> {
     let started = Instant::now();
     let found = launchers::scan(all);
+    // The launcher-only list lacks the records needed for relocation.
+    let (before, mut members) = if all.is_empty() { Default::default() } else { installs::baseline(paths, &found, only_changed)? };
     let picks = picked.installs(all);
     log_found(&found, &picks, started.elapsed());
-    // Moves only from a scan with a catalog, the one whose installs are kept.
-    let (moves, mut members) = if !all.is_empty()
-        && let Some((before, members)) = installs::kept(paths)
-    {
-        (installs::moved(&before, &found), members)
-    } else {
-        Default::default()
-    };
+    let moves = installs::moved(&before, &found);
     for (from, to) in &moves {
         log::debug!("moved: {from} -> {to}");
     }
     let keep = (!all.is_empty()).then(|| found.clone());
     squares(&found, &picks, &Media::Pictures.dir(paths));
     let library = list(all, found, picks, moves, &mut members, paths);
-    (library, keep.map(|found| Installs(found, members)))
+    Some((library, keep.map(|found| Installs(found, members))))
 }
 
 fn log_found(found: &[Found], picks: &[Pick], took: Duration) {
@@ -124,7 +118,13 @@ pub(super) fn list(
         rows.add(id, found);
     }
     // A row's own pick holds it even when its file is gone: an older key never takes it.
-    let (keyed, older): (Vec<Pick>, Vec<Pick>) = picks.into_iter().partition(|pick| pick.key.as_record().is_none());
+    let (keyed, mut older): (Vec<Pick>, Vec<Pick>) = picks.into_iter().partition(|pick| pick.key.as_record().is_none());
+    // Of two games that kept one program, the one known by it takes the row.
+    older.sort_by_key(|pick| {
+        let record = pick.record.as_ref().and_then(|record| catalog.by_id.get(record));
+        let origin = pick.found.as_ref().map(|found| &found.install.origin);
+        !matches!((record, origin), (Some(record), Some(Origin::Picked(exe))) if known_by(record, exe))
+    });
     rows.held = keyed.iter().map(|pick| pick.key.clone()).collect();
     for pick in keyed.into_iter().chain(older) {
         rows.place(pick, &moves);

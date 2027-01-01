@@ -479,7 +479,7 @@ function answer(command: Command): void {
 export function play(): void {
     const query = new URLSearchParams(location.search);
     const tag = query.get('demo') || 'en';
-    const preset = query.get('theme') === 'web' ? 'web' : 'hud';
+    const preset = query.get('theme') === 'web' ? 'web' : 'default';
     const theme = themes[query.get('mode') === 'light' ? (`${preset}-light` as const) : preset];
     demoMaps(demoReader);
     answerLocally(answer);

@@ -3,7 +3,10 @@
 use std::rc::Rc;
 
 use anyhow::Result;
-use client::map::{Content, listing::Haystacks, state::Saved};
+use client::{
+    library::GameId,
+    map::{Content, listing::Haystacks, own::Calibration, state::Saved},
+};
 use futures::{StreamExt, stream::BoxStream};
 use gpui_kit::{AppContext as _, AsyncApp, Context, Entity, WeakEntity};
 use model::{Failure, Locale, Map, MapOffer, Snapshot};
@@ -20,12 +23,17 @@ pub struct Shared {
 }
 
 impl Board {
-    pub fn requested(&self, offer: &MapOffer, locale: &Locale) -> bool {
-        self.asked() == Some((&offer.id, locale, offer.revision.as_deref()))
+    pub fn requested(&self, offer: &MapOffer, game: Option<&GameId>, locale: &Locale) -> bool {
+        self.asked() == Some((&offer.id, game, locale, offer.revision.as_deref()))
     }
 
-    pub fn loaded(&self, offer: &MapOffer, locale: &Locale) -> Option<Shared> {
-        if !self.requested(offer, locale) {
+    /// `offer`'s map shows, and no load of it is on its way.
+    pub fn settled_on(&self, offer: &MapOffer, game: Option<&GameId>, locale: &Locale) -> bool {
+        self.requested(offer, game, locale) && self.settled && self.map.ready().is_some()
+    }
+
+    pub fn loaded(&self, offer: &MapOffer, game: Option<&GameId>, locale: &Locale) -> Option<Shared> {
+        if !self.requested(offer, game, locale) {
             return None;
         }
         self.shared()
@@ -54,15 +62,21 @@ impl Board {
         self.install(shared.map, Some((shared.icons, shared.haystacks)), cx);
     }
 
-    /// Waits for the map `id` in `locale`; the one shown keeps its state on disk first.
-    pub fn pending(&mut self, offer: &MapOffer, locale: Locale, cx: &mut Context<Self>) {
+    pub fn retie(&mut self, change: Calibration, cx: &mut Context<Self>) {
+        let Some(mut shared) = self.shared() else { return };
+        change.apply(Rc::make_mut(&mut shared.map));
+        self.share(shared, cx);
+    }
+
+    /// Waits for the map `offer` names, as `game` has it, in `locale`; the one shown keeps its state on disk first.
+    pub fn pending(&mut self, offer: &MapOffer, game: Option<GameId>, locale: Locale, cx: &mut Context<Self>) {
         self.save(cx);
         // The same map again (a revision, a language) keeps its open group.
         if self.id.as_ref() != Some(&offer.id) {
             self.search.set_scope(None, &self.layers);
         }
         self.unload();
-        (self.id, self.locale, self.compare) = (Some(offer.id.clone()), Some(locale), None);
+        (self.id, self.game, self.locale, self.compare) = (Some(offer.id.clone()), game, Some(locale), None);
         self.revision = offer.revision.clone();
         self.title.clone_from(&offer.name);
         cx.emit(super::MapChange::Content);
@@ -122,14 +136,15 @@ impl Board {
     /// Lets go of the map, closed for a while; the user's state of it was saved when it closed.
     pub fn forget(&mut self) {
         self.unload();
-        (self.id, self.locale, self.revision, self.saved, self.layers) = (None, None, None, Rc::default(), Rc::default());
+        (self.id, self.game, self.locale, self.revision) = (None, None, None, None);
+        (self.saved, self.layers) = (Rc::default(), Rc::default());
     }
 
     /// Lets go of the copy shown and of what points into it.
     fn unload(&mut self) {
         self.search.unload();
         (self.map, self.icons, self.settled) = (Load::Pending, None, false);
-        (self.card, self.waiting) = (None, None);
+        (self.card, self.waiting, self._fixes) = (None, None, None);
     }
 }
 
@@ -157,19 +172,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn even_a_settled_board_needs_the_same_map_revision_and_locale() {
+    fn even_a_settled_board_needs_the_same_map_game_revision_and_locale() {
         let mut board = Board::new(Paths::new(""), PathBuf::new());
         let mut offer =
             MapOffer { id: model::Ref::parse("test:bay").unwrap(), name: "Bay".into(), revision: Some("a".into()), thumbnail: None };
         let locale = Locale::new("en");
         board.id = Some(offer.id.clone());
         board.locale = Some(locale.clone());
+        let [game, other] = ["wand:1", "wand:2"].map(GameId::parse);
+        board.game = game.clone();
         board.revision = offer.revision.clone();
         board.settled = true;
-        assert!(board.requested(&offer, &locale));
-        assert!(!board.requested(&offer, &Locale::new("fr")));
+        assert!(board.requested(&offer, game.as_ref(), &locale));
+        assert!(!board.requested(&offer, game.as_ref(), &Locale::new("fr")));
+        assert!(!board.requested(&offer, other.as_ref(), &locale), "each may tie it otherwise");
         offer.revision = Some("b".into());
-        assert!(!board.requested(&offer, &locale));
+        assert!(!board.requested(&offer, game.as_ref(), &locale));
         board.forget();
         assert!(board.asked().is_none());
     }

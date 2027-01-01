@@ -3,43 +3,63 @@
 This file is the source of truth for release notes: the release workflow publishes the newest section and the app shows it.
 The newest entry must match the version in `Cargo.toml`. A `-pre` build reads the section of its version. What is not released yet waits in `Unreleased` on top.
 
-## [Unreleased]
+## [0.17.0] - 2026-12-31
 
-### Linux
+### Pins in the game
 
-- Impulse no longer needs DXVK in a game's prefix to open beside it. The library can start from a linked installation outside your home folder.
-- If Proton exits with an error, the app menu launcher reports the exit code and saves it in `~/.local/share/impulse/launcher.log`. Run the Linux install command again to update the launcher.
-- Impulse starts when Wine does not know your time zone, such as Vancouver's in 2026. The log is in UTC then.
-- The overlay stays open when you click in it while the game runs in a window. The click used to go to Impulse's own window, and the overlay closed. In openbox, the overlay's hotkey closes it over a fullscreen game too.
-- On KDE with X11, a second minimap no longer covers the corner of a fullscreen game.
-- A hotkey that comes all at once, as from a controller's button or a macro, works after a pause too. Impulse missed about half of them.
+- The map's pins can stand in the game world, with their name and distance. They are off by default: press Ctrl+P in the map to turn them on and set them up.
+- Make them round, a flag, an icon or a diamond, and put a 3D model under each one.
+- Pins behind a wall fade.
+- Hold the middle mouse button over a pin to mark it found, track it, teleport to it, move it or open it on the map. In the Over the game mode, a bar shows the keys for this.
+- Press Ctrl+Shift+X and right-click to put a pin where you look.
+- Pins can mark themselves found as you come up to them. Turn on Auto-mark found in the map's ⋯.
+- On maps from the catalog, run a trainer that shows your position once per game. After that the pins work without it.
+- 3D models, fading behind walls and pinning where you look need the overlay's In-game mode and Direct3D 11, 12 or Vulkan.
+
+### Maps
+
+- Add maps of your own with + next to the map's tabs, for a game without a map, a random world or a single level.
+- A map that can't tell where you are can learn it. Press Show me on this map and drag your marker to where you stand.
+- The map and the minimap show where you look, not where you last walked.
+- Distances are in metres in every game, and count from where the pin is in the game.
+- A pin you hide is no longer tracked.
 
 ### Games
 
-- If a trainer works only when Impulse starts the game and the game is already running, a dialog asks you to close it first.
-- "Update pending" is now a "Trainer may be outdated" badge that explains itself when you point at it. It was about the trainer, not about your game or Impulse.
+- Play a game without a trainer and still use the overlay, your maps and their pins. If the game has a trainer, choose Play without mods in ⋯.
+- If a trainer works only when Impulse starts the game, Impulse asks you to close the game first.
+- If your copy of a game lacks the file its trainer needs, Impulse names the file. On Linux it tells you how to switch to the Windows version.
+- "Update pending" is now "Trainer may be outdated", and explains itself when you point at it.
 
 ### App
 
-- Settings > Resources > Uninstall Impulse removes the app and everything it keeps on your PC. It can clear the copy in your Google Drive too.
-- Updates install when Impulse is in a folder like Program Files. Press Restart now, and Windows asks for your permission. (#137)
+- Impulse has a new icon, a pulse folded from a ribbon. On the taskbar and in the tray it takes your accent color.
+- Help (F1) now holds the whole wiki, with a search. It works offline, except for the pictures. Ctrl+K finds its questions too, and an article's buttons open the settings it talks about. It is translated into every language of the app.
+- Uninstall Impulse from Settings › Resources. It removes everything the app keeps on your PC, and your Google Drive copy if you want.
+- Updates install when Impulse is in a folder like Program Files. (#137)
+- The overlay's panels fly into their buttons when you close them.
 
-### Overlay
+### Linux
 
-- A panel of the overlay flies into its button when you close it, and back out when you open it.
-- On a laptop where the game and Impulse run on different GPUs, the overlay opens over the game again and tells you why. (#138)
+- Impulse no longer needs DXVK in the game's prefix.
+- On Debian, Ubuntu and systems based on them, a game you start from Impulse's library gets its trainer. Run the install command again to get this.
+- The overlay stays open when you click in it over a windowed game.
+- Hotkeys from a controller button or a macro no longer get lost.
+- Games no longer freeze at times when a trainer or the overlay starts.
+- Impulse starts in time zones Wine does not know, such as Vancouver's in 2026. (#143)
+- If Proton fails, the launcher shows its exit code and keeps a log.
+- On KDE with X11, a second minimap no longer covers the corner of a fullscreen game.
 
-### Appearance
+### Fixes
 
-- Light mode works with the default theme. The page used to stay black under dark text. The Ground slider moves its page too.
-
-### Remote panel
-
-- Map filters follow quick taps, and a slider no longer jumps back or sends a value twice.
-
-### Languages
-
-- French, Hindi and Russian show the right number where they wrote 1 for 0 or 21.
+- Mods are no longer shown as refused when a trainer answers slowly, as under Proton. (#149)
+- If an antivirus, AdGuard or a VPN blocks a trainer's connection, the message says so and links to the fix. (#73)
+- On a laptop where the game and Impulse use different GPUs, the overlay opens over the game again. (#138)
+- A game listed under another game's name gets its own when you add its .exe again. (#151)
+- Light mode works with the default theme.
+- In the remote panel, map filters follow quick taps and sliders no longer jump back.
+- The links to the Android app open its releases again.
+- French, Hindi and Russian show the right number instead of 1 for 0 or 21.
 
 ## [0.16.0] - 2026-12-26
 

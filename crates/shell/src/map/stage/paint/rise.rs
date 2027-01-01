@@ -1,4 +1,4 @@
-//! How far above or below the player a pin near them is: an arrow and the game's units under its tip.
+//! How far above or below the player a pin near them is: an arrow and the metres under its tip.
 
 use gpui_kit::{App, SharedString, Window, point, px, rgb};
 use model::{Frame, Map, Point};
@@ -6,9 +6,9 @@ use model::{Frame, Map, Point};
 use super::label::{LabelStyle, text};
 use crate::map::stage::{PaintLook, Stage, camera::Camera};
 
-// On the plane, where about a metre is 1e-4: pins this near get the mark, and none for a smaller difference.
-const NEAR: f64 = 5e-3;
-const LEVEL: f64 = 2e-4;
+// Metres: pins this near get the mark, and none for a smaller difference.
+const NEAR: f64 = 50.;
+const LEVEL: f64 = 2.;
 // Under the tip, clear of the marker.
 const BELOW: f32 = 8.;
 
@@ -31,7 +31,7 @@ impl Stage {
         let style = LabelStyle { height: look.count_size, color: rgb(look.palette.light).into(), shadow: true };
         let (ground, area, origin) = ((frame.to_map(player), frame.height(player)), self.size(), self.bounds.origin);
         for (at, position) in places {
-            let Some(rise) = rise(frame, ground, at, position) else { continue };
+            let Some(rise) = rise(frame, ground, position) else { continue };
             let label = self.shown.rises.entry(rise).or_insert_with(|| label(rise)).clone();
             let (x, y) = camera.to_view(at, area);
             text(label, origin + point(px(x as f32), px(y as f32 + BELOW)), style, look, window, cx);
@@ -39,11 +39,11 @@ impl Stage {
     }
 }
 
-/// The rise as shown, in the game's units: whole below a thousand, by the hundred above; `None` near level or far.
-fn rise(frame: &Frame, (at_player, height): (Point, f64), at: Point, position: [f64; 3]) -> Option<i64> {
-    let rise = frame.height(position) - height;
-    // The up axis is in the game's units, as the plane's x is.
-    if (at.x - at_player.x).hypot(at.y - at_player.y) > NEAR || (rise * frame.scale.0).abs() < LEVEL {
+/// The rise as shown, in metres: whole below a thousand, by the hundred above; `None` near level or far.
+fn rise(frame: &Frame, (at_player, height): (Point, f64), position: [f64; 3]) -> Option<i64> {
+    let at = frame.to_map(position);
+    let rise = (frame.height(position) - height) / frame.metre;
+    if frame.apart(at_player, at) > NEAR || rise.abs() < LEVEL {
         return None;
     }
     let shown = if rise.abs() < 1000. { rise.round() as i64 } else { (rise / 100.).round() as i64 * 100 };
@@ -61,14 +61,15 @@ mod tests {
 
     #[test]
     fn a_near_pin_shows_its_rise_and_a_far_or_level_one_none() {
-        // A game unit is 1e-4 of the plane, about a metre; z is up.
-        let frame = Frame { axes: [0, 1, 2], origin: Point { x: 0.5, y: 0.5 }, scale: (1e-4, 1e-4) };
+        // 10 km of metres; z is up.
+        let frame = Frame::straight([0, 1, 2], Point { x: 0.5, y: 0.5 }, (1e-4, 1e-4));
         let ground = (Point { x: 0.5, y: 0.5 }, 10.);
-        let near = Point { x: 0.501, y: 0.5 };
-        assert_eq!(rise(&frame, ground, near, [10., 0., 22.4]), Some(12));
-        assert_eq!(rise(&frame, ground, near, [10., 0., -1490.]), Some(-1500));
-        assert_eq!(rise(&frame, ground, near, [10., 0., 11.]), None);
-        assert_eq!(rise(&frame, ground, Point { x: 0.6, y: 0.5 }, [1000., 0., 50.]), None);
+        assert_eq!(rise(&frame, ground, [10., 0., 22.4]), Some(12));
+        assert_eq!(rise(&frame, ground, [10., 0., -1490.]), Some(-1500));
+        assert_eq!(rise(&frame, ground, [10., 0., 11.]), None);
+        assert_eq!(rise(&frame, ground, [1000., 0., 50.]), None);
+        let long = Frame::straight([0, 1, 2], Point { x: 0.5, y: 0.5 }, (1e-4, 3e-4));
+        assert_eq!(rise(&long, ground, [0., 40., 22.]), Some(12), "far on the picture, near on the ground");
         assert_eq!((label(12), label(-1500)), (SharedString::from("▲12"), SharedString::from("▼1.5k")));
     }
 }

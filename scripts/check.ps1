@@ -9,9 +9,11 @@ Set-Location (Join-Path $PSScriptRoot '..')
 Get-Command cargo -ErrorAction Stop | Out-Null
 # Translations follow English: what they lack shows as English to translate, a changed English text marks them.
 if (-not $env:CI) {
-    '> sync locales/ to en.ftl'
+    '> sync locales/ to en.ftl, docs/wiki/<language>/ to docs/wiki/'
     $env:IMPULSE_BLESS = '1'
-    & cargo test --quiet -p checks follow_english
+    # The wiki first: its texts are built into the count `checks` writes to README.md.
+    & cargo test --quiet -p wiki follow_english
+    if ($LASTEXITCODE -eq 0) { & cargo test --quiet -p checks follow_english }
     $synced = $LASTEXITCODE
     Remove-Item Env:IMPULSE_BLESS
     if ($synced -ne 0) { exit $synced }

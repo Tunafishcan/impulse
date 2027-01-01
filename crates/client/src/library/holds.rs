@@ -7,12 +7,11 @@ use parking_lot::Mutex;
 
 use super::GameId;
 
-/// One occupied place: the trainer a run uses on an engine of a game.
+/// One occupied place: a game that is played, with the trainer a run uses on an engine of it.
 #[derive(Clone, PartialEq)]
 struct Slot {
     game: GameId,
-    engine: EngineId,
-    trainer: Ref,
+    trainer: Option<(EngineId, Ref)>,
 }
 
 /// Written by a run (`hold`), read by whoever changes a game's install, an engine's trainers or an import.
@@ -26,7 +25,15 @@ impl Holds {
     /// Occupies `engine` of `game` with `trainer` (the exact ref the run uses). The game's install stays held while
     /// any of its slots lives.
     pub fn hold(&self, game: GameId, engine: EngineId, trainer: Ref) -> Hold {
-        let slot = Slot { game, engine, trainer };
+        self.occupy(Slot { game, trainer: Some((engine, trainer)) })
+    }
+
+    /// Holds the install of `game`, played with no trainer.
+    pub fn hold_game(&self, game: GameId) -> Hold {
+        self.occupy(Slot { game, trainer: None })
+    }
+
+    fn occupy(&self, slot: Slot) -> Hold {
         self.0.lock().push(slot.clone());
         Hold(self.clone(), slot)
     }
@@ -38,18 +45,18 @@ impl Holds {
 
     /// `engine` of `game` has a run: its choices are not changed. Another engine of the game is not asked.
     pub fn holds_engine(&self, game: &GameId, engine: &EngineId) -> bool {
-        self.0.lock().iter().any(|slot| slot.game == *game && slot.engine == *engine)
+        self.0.lock().iter().any(|slot| slot.game == *game && slot.trainer.as_ref().is_some_and(|(on, _)| on == engine))
     }
 
     /// A run, in any game, uses exactly `trainer`: its file and its trust are not changed.
     pub fn holds_trainer(&self, trainer: &Ref) -> bool {
-        self.0.lock().iter().any(|slot| slot.trainer == *trainer)
+        self.0.lock().iter().any(|slot| slot.trainer.as_ref().is_some_and(|(_, used)| used == trainer))
     }
 }
 
 impl Hold {
-    pub fn trainer(&self) -> &Ref {
-        &self.1.trainer
+    pub fn trainer(&self) -> Option<&Ref> {
+        self.1.trainer.as_ref().map(|(_, trainer)| trainer)
     }
 }
 
@@ -87,6 +94,15 @@ mod tests {
         drop(first);
         assert!(holds.holds(&game(1)), "the other engine's run still occupies it");
         drop(second);
+        assert!(!holds.holds(&game(1)));
+    }
+
+    #[test]
+    fn a_game_with_no_trainer_holds_its_install_alone() {
+        let holds = Holds::default();
+        let play = holds.hold_game(game(1));
+        assert!(holds.holds(&game(1)) && !holds.holds_engine(&game(1), &engine("wand")));
+        drop(play);
         assert!(!holds.holds(&game(1)));
     }
 

@@ -199,6 +199,31 @@ async fn set_value_returns_the_trainers_verdict() {
     assert_eq!(outcome.unwrap(), Outcome::Changed);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_verdict_two_slow_looks_later_still_counts() {
+    let (session, mut fake, _events) = started().await;
+    let service = async {
+        let (seq, _, params) = fake.command().await;
+        fake.ok(seq);
+        tokio::time::sleep(Duration::from_secs(18)).await;
+        fake.verdict(params["requestId"].as_u64().unwrap(), 2);
+    };
+    let (outcome, ()) = tokio::join!(session.set_value("hp", 1.), service);
+    assert_eq!(outcome.unwrap(), Outcome::Failed(2));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_value_sent_with_no_verdict_is_unanswered_not_an_error() {
+    let (session, mut fake, _events) = started().await;
+    let service = async {
+        let (seq, ..) = fake.command().await;
+        fake.ok(seq);
+    };
+    let (outcome, ()) = tokio::join!(session.set_value("hp", 1.), service);
+    assert_eq!(outcome.unwrap(), Outcome::Unanswered);
+    assert!(session.shared.waiting.lock().verdicts.is_empty());
+}
+
 impl Fake {
     /// Takes one value from the session: the trainer pushes `own`, then gives `verdict`.
     async fn take_value(&mut self, own: &[(&str, f64)], verdict: u64) -> (String, f64) {

@@ -1,10 +1,8 @@
-//! What a search finds as the user types, best first: one order for every search the app has.
+use std::collections::BinaryHeap;
 
-/// The rows `query` finds, by index, best first: a name it starts, a word of a name it starts, a name holding it, another
-/// of the row's words holding it, its English holding it; a lower `tier` first among equals, then in order. None for a
-/// blank query. `key`: a row's text in lower case (its name, then its other words, a line each), the same in English
-/// (empty while English is the language), and its tier.
-pub fn rank<T>(rows: &[T], query: &str, key: impl Fn(&T) -> (&str, &str, u8)) -> Vec<usize> {
+/// Best `limit` matches by name prefix, word prefix, substring, other terms, then English.
+/// Each key supplies lowercase search lines (name first), English fallback and tie-breaking tier.
+pub fn rank<T>(rows: &[T], query: &str, limit: usize, key: impl Fn(&T) -> (&str, &str, u8)) -> Vec<usize> {
     let query = query.trim().to_lowercase();
     if query.is_empty() {
         return Vec::new();
@@ -23,22 +21,26 @@ pub fn rank<T>(rows: &[T], query: &str, key: impl Fn(&T) -> (&str, &str, u8)) ->
             english.contains(&query).then_some(4)
         }
     };
-    let mut ranked: Vec<(u8, u8, usize)> = rows
-        .iter()
-        .enumerate()
-        .filter_map(|(at, row)| {
-            let (search, english, tier) = key(row);
-            Some((class(search, english)?, tier, at))
-        })
-        .collect();
-    ranked.sort_unstable();
-    ranked.into_iter().map(|(.., at)| at).collect()
+    let mut ranked = BinaryHeap::new();
+    for (at, row) in rows.iter().enumerate() {
+        let (search, english, tier) = key(row);
+        let Some(class) = class(search, english) else { continue };
+        let candidate = (class, tier, at);
+        if ranked.len() < limit {
+            ranked.push(candidate);
+        } else if let Some(mut worst) = ranked.peek_mut()
+            && candidate < *worst
+        {
+            *worst = candidate;
+        }
+    }
+    ranked.into_sorted_vec().into_iter().map(|(.., at)| at).collect()
 }
 
 #[cfg(test)]
 mod tests {
     fn rank(rows: &[(&str, &str, u8)], query: &str) -> Vec<usize> {
-        super::rank(rows, query, |&(search, english, tier)| (search, english, tier))
+        super::rank(rows, query, rows.len(), |&(search, english, tier)| (search, english, tier))
     }
 
     #[test]
@@ -54,6 +56,14 @@ mod tests {
         assert_eq!(rank(&rows, "war"), [3, 1, 2, 4]);
         assert_eq!(rank(&rows, "gow"), [1]);
         assert_eq!(rank(&rows, "  "), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn the_best_fifty_include_late_matches_and_break_ties_in_input_order() {
+        let mut rows = vec![("else", "map", 0); 10_000];
+        rows.extend([("map", "", 1), ("the map", "", 0), ("map", "", 0), ("pin\nmap", "", 0)]);
+        let best = super::rank(&rows, "map", 50, |&row| row);
+        assert_eq!(best, [10_002, 10_000, 10_001, 10_003].into_iter().chain(0..46).collect::<Vec<_>>());
     }
 
     #[test]

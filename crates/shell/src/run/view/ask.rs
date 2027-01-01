@@ -15,7 +15,7 @@ use tweak_ui::{
 };
 
 use crate::{
-    run::{RunEvent, Runs},
+    run::{Intent, RunEvent, Runs},
     settings::Settings,
     ui::{
         dialog::{Kept, message, show, titled},
@@ -54,9 +54,14 @@ impl Runs {
 
 #[derive(Clone, Copy)]
 enum Question {
-    Launch { update: bool, conflict: bool },
-    Elevate,
+    Launch {
+        update: bool,
+        conflict: bool,
+    },
+    Elevate(Intent),
     Restart,
+    /// The files of an anti-cheat are in the game's folder.
+    Risk,
 }
 
 impl Question {
@@ -64,8 +69,9 @@ impl Question {
         match self {
             Self::Launch { conflict: true, .. } => key::RUN_CONFLICT_TITLE,
             Self::Launch { .. } => key::RUN_UNCONFIRMED_TITLE,
-            Self::Elevate => key::RUN_ELEVATE_TITLE,
+            Self::Elevate(_) => key::RUN_ELEVATE_TITLE,
             Self::Restart => key::RUN_RESTART_TITLE,
+            Self::Risk => key::RUN_RISK_TITLE,
         }
     }
 }
@@ -87,12 +93,13 @@ impl Ask {
                 let runs = runs.read(cx);
                 let Some(failed) = runs.failures.last().filter(|_| !runs.is_active()) else { return };
                 let question = match failed.error.kind {
-                    FailureKind::Elevation => Question::Elevate,
+                    FailureKind::Elevation => Question::Elevate(failed.intent()),
                     // Impulse ends with the game it was started for: nothing is left to launch it again.
                     FailureKind::Restart if !runs.hosted.contains(&failed.game) => Question::Restart,
                     _ => return,
                 };
-                if let Some(request) = runs.request(&failed.game, cx).filter(|r| r.stamp.trainer == failed.trainer) {
+                let same = |request: &Request| failed.intent() == Intent::Alone || request.stamp.trainer == failed.trainer;
+                if let Some(request) = runs.request(&failed.game, cx).filter(same) {
                     ask.open(question, request, window, cx);
                 }
             }
@@ -117,6 +124,16 @@ impl Ask {
         self.open(Question::Launch { update, conflict }, request, window, cx);
     }
 
+    /// PLAY with no trainer: a game with an anti-cheat asks once.
+    pub fn play_alone(&mut self, game: &GameId, window: &mut Window, cx: &mut Context<Self>) {
+        let runs = self.runs.read(cx);
+        if !runs.at_risk(game, cx) {
+            return self.runs.update(cx, |runs, cx| runs.play_alone(game, cx));
+        }
+        let Some(request) = runs.request(game, cx) else { return };
+        self.open(Question::Risk, request, window, cx);
+    }
+
     fn open(&mut self, question: Question, request: Request, window: &mut Window, cx: &mut Context<Self>) {
         self.asking = Some((question, request));
         let closed = cx.weak_entity();
@@ -132,8 +149,13 @@ impl Ask {
         handle.close(window, cx);
         let Some((question, request)) = self.asking.as_ref().filter(|_| yes) else { return };
         self.runs.update(cx, |runs, cx| match question {
-            // Not `holds`: a fresh copy of the trainer may replace the sheet while the user closes the game.
+            // Not `holds`: the trainer may load, or a fresh copy replace the sheet, meanwhile.
             Question::Restart => runs.launch(request.game.clone(), cx),
+            Question::Elevate(intent) => runs.restart_elevated(request.game.clone(), *intent, cx),
+            Question::Risk => {
+                runs.trainers.update(cx, |trainers, cx| trainers.accept_risk(&request.game, cx));
+                runs.play_alone(&request.game, cx);
+            }
             _ if !request.holds(runs, cx) => {}
             Question::Launch { conflict, .. } => {
                 if *conflict {
@@ -141,7 +163,6 @@ impl Ask {
                 }
                 runs.launch(request.game.clone(), cx);
             }
-            Question::Elevate => runs.restart_elevated(request.game.clone(), cx),
         });
     }
 }
@@ -155,8 +176,9 @@ impl Render for Ask {
                 .on_press(cx.listener(|view, _, window, cx| view.answer(true, window, cx)))
         };
         match self.asking.as_ref().map(|(question, _)| *question) {
-            Some(Question::Elevate) => message(t(cx, key::RUN_ELEVATE_BODY), [cancel, yes("ask-elevate", key::RUN_ELEVATE_RESTART)], cx),
+            Some(Question::Elevate(_)) => message(t(cx, key::RUN_ELEVATE_BODY), [cancel, yes("ask-elevate", key::RUN_ELEVATE_RESTART)], cx),
             Some(Question::Restart) => message(t(cx, key::RUN_RESTART_BODY), [cancel, yes("ask-restart", key::RUN_LAUNCH)], cx),
+            Some(Question::Risk) => message(t(cx, key::RUN_RISK_BODY), [cancel, yes("ask-risk", key::RUN_UNCONFIRMED_PLAY)], cx),
             Some(Question::Launch { update, conflict: true }) => {
                 let mut body = t(cx, key::RUN_CONFLICT_BODY);
                 if update {

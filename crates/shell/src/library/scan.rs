@@ -5,19 +5,10 @@ use std::{sync::Arc, time::Instant};
 use blocking::unblock;
 use client::{Registry, library as listing};
 use futures::StreamExt;
-use gpui_kit::{AsyncApp, Context, Task, WeakEntity};
-use model::{Failure, Snapshot};
+use gpui_kit::{Context, Task};
+use model::Snapshot;
 
 use super::{Library, LibraryEvent, OwnersChanged, RowsChanged, rows_changed};
-
-/// What became of a scan's list.
-enum Scanned {
-    Shown,
-    /// The picked executables changed meanwhile.
-    Outdated,
-    /// A newer scan runs.
-    Superseded,
-}
 
 impl Library {
     /// The latest picks, selection and open game may differ from those the scan started with.
@@ -44,7 +35,11 @@ impl Library {
         // The browse under way, else the game shown.
         let browsed = self.wanted.clone().or_else(|| Some((self.browsed.as_ref()?.record_id()?.clone(), false)));
         let landing = list.land(self.list.as_ref(), self.open.as_ref(), browsed, self.shown_as.as_ref());
+        let replaced = self.list.as_ref().is_none_or(|old| !Arc::ptr_eq(&old.catalog, &list.catalog));
         self.list = Some(list);
+        if replaced {
+            self.retry_picks(cx);
+        }
         let listed = match landing {
             listing::Landing::Listed(id) => {
                 self.stop_browsing();
@@ -69,41 +64,95 @@ impl Library {
         rows_changed(cx);
     }
 
-    /// Takes in the list of scan `seq`, made with the picked executables of `version`.
-    fn scan_done(&mut self, list: listing::Library, seq: u64, version: u64, cx: &mut Context<Self>) -> Scanned {
-        if self.scan_seq != seq {
-            return Scanned::Superseded;
-        }
-        if self.picked.version() != version {
-            return Scanned::Outdated;
-        }
-        self.scanned = true;
-        self.looked = Some(Instant::now());
-        self.set(list, cx);
-        self.landed(cx);
-        Scanned::Shown
+    pub(super) fn rescan(&mut self, cx: &mut Context<Self>) {
+        self.scan(false, cx);
     }
 
-    /// The catalog's stream spoke: with a `copy` of it, or with the `failure` that left none.
-    fn catalog_told(&mut self, copy: bool, failure: Option<Failure>, cx: &mut Context<Self>) {
-        if copy {
-            self.scanned = false;
+    /// The scan owns the migration baseline until its replacement is on disk.
+    pub(super) fn scan(&mut self, only_changed: bool, cx: &mut Context<Self>) {
+        self.looked = None;
+        if self.scanning {
+            return;
         }
-        let was = self.no_catalog();
-        self.catalog_failure = failure;
-        if was != self.no_catalog() {
-            cx.emit(RowsChanged);
+        self.scanning = true;
+        let version = self.picked.version();
+        let (games, picked, paths) = (self.catalog.clone(), self.picked.snapshot(), self.paths.clone());
+        let first = self.list.is_none();
+        cx.spawn(async move |library, cx| {
+            let current = |library: &mut Library, version: u64, cx: &mut Context<Library>| {
+                if Arc::ptr_eq(&games, &library.catalog) && library.picked.version() == version {
+                    return true;
+                }
+                library.scanning = false;
+                library.rescan(cx);
+                false
+            };
+            if first {
+                let (all, copy, paths) = (games.clone(), picked.clone(), paths.clone());
+                let kept = unblock(move || listing::kept(&all, &copy, &paths)).await;
+                let proceed = library.update(cx, |library, cx| {
+                    if !current(library, version, cx) {
+                        return false;
+                    }
+                    if let Some(list) = kept {
+                        library.set(list, cx);
+                    }
+                    true
+                });
+                if !matches!(proceed, Ok(true)) {
+                    return;
+                }
+            }
+            let (all, scan_paths) = (games.clone(), paths.clone());
+            let scanned = unblock(move || listing::scan(&all, &picked, &scan_paths, only_changed)).await;
+            let accepted = library.update(cx, |library, cx| {
+                if !current(library, version, cx) {
+                    return None;
+                }
+                let installs = scanned.and_then(|(list, installs)| {
+                    library.scanned = true;
+                    library.set(list, cx);
+                    library.landed(cx);
+                    installs
+                });
+                // Migration can move a picked install while the list lands.
+                Some((installs, library.picked.version()))
+            });
+            let Ok(Some((installs, version))) = accepted else { return };
+            if let Some(installs) = installs {
+                unblock(move || installs.keep(&paths)).await;
+            }
+            library
+                .update(cx, |library, cx| {
+                    if current(library, version, cx) {
+                        library.scanning = false;
+                        library.looked = Some(Instant::now());
+                    }
+                })
+                .ok();
+        })
+        .detach();
+    }
+
+    fn wake_pickers(&mut self) {
+        for waiting in self.waiting.drain(..) {
+            waiting.send(self.catalog.clone()).ok();
         }
-        cx.notify();
+    }
+
+    fn replace_catalog(&mut self, games: Vec<model::Game>, cx: &mut Context<Self>) {
+        self.catalog = Arc::new(games);
+        self.wake_pickers();
+        self.rescan(cx);
     }
 }
 
-/// Lists with each copy of the catalog; until there is one, the launchers' games without their records.
+/// The launchers can list games before a catalog arrives. A failed refresh never empties a copy.
 pub(super) fn listen(registry: &Arc<Registry>, cx: &mut Context<Library>) -> Task<()> {
     let mut games = registry.games();
     cx.spawn(async move |library, cx| {
-        // The list without a catalog runs beside the stream: a slow scan holds up neither a copy nor its failure.
-        let (mut have_copy, mut without) = (false, None::<Task<()>>);
+        let mut started = false;
+        let mut have_copy = false;
         while let Some(snapshot) = games.next().await {
             let (all, failure) = match snapshot {
                 Snapshot::Cached(Some(all)) | Snapshot::Fresh(Ok(all)) => (Some(all), None),
@@ -112,96 +161,43 @@ pub(super) fn listen(registry: &Arc<Registry>, cx: &mut Context<Library>) -> Tas
                 Snapshot::Fresh(Err(_)) => continue,
             };
             have_copy |= all.is_some();
-            library.update(cx, |library, cx| library.catalog_told(all.is_some(), failure, cx)).ok();
-            match all {
-                Some(all) => {
-                    without = None;
-                    rescan(&library, Arc::new(all), cx).await;
-                }
-                None if without.is_none() => {
-                    let library = library.clone();
-                    without = Some(cx.spawn(async move |cx| rescan(&library, Arc::default(), cx).await));
-                }
-                None => {}
-            }
-        }
-        // A source may end its stream after a failure: the list without a catalog still lands.
-        if let Some(without) = without {
-            without.await;
+            library
+                .update(cx, |library, cx| {
+                    let was = library.no_catalog();
+                    library.catalog_failure = failure;
+                    if was != library.no_catalog() {
+                        cx.emit(RowsChanged);
+                    }
+                    if let Some(all) = all {
+                        library.scanned = false;
+                        library.replace_catalog(all, cx);
+                    } else if !started {
+                        library.rescan(cx);
+                    }
+                    cx.notify();
+                })
+                .ok();
+            started = true;
         }
         library
             .update(cx, |library, cx| {
                 library.catalog_ready = true;
-                cx.emit(OwnersChanged);
+                library.wake_pickers();
+                if library.scanned {
+                    cx.emit(OwnersChanged);
+                }
             })
             .ok();
     })
 }
 
-/// Lists again only with a newer catalog: the disk copy is the one listed, a failure keeps it.
 pub(super) fn refresh(registry: &Arc<Registry>, cx: &mut Context<Library>) -> Task<()> {
     let mut games = registry.games();
     cx.spawn(async move |library, cx| {
         while let Some(snapshot) = games.next().await {
             if let Snapshot::Fresh(Ok(all)) = snapshot {
-                rescan(&library, Arc::new(all), cx).await;
+                library.update(cx, |library, cx| library.replace_catalog(all, cx)).ok();
             }
         }
     })
-}
-
-/// Lists the installed games of `games` anew, with the executables the user picked. A first list shows the last
-/// scan's installs at once: reading the launchers takes minutes on a cold disk with hundreds of games.
-pub(super) async fn rescan(library: &WeakEntity<Library>, mut games: Arc<Vec<model::Game>>, cx: &mut AsyncApp) {
-    loop {
-        let Ok((picked, version, seq, paths, registry, first)) = library.update(cx, |library, _| {
-            library.scan_seq += 1;
-            library.looked = None;
-            let first = library.list.is_none();
-            (library.picked.snapshot(), library.picked.version(), library.scan_seq, library.paths.clone(), library.registry.clone(), first)
-        }) else {
-            return;
-        };
-        if first {
-            let (all, picked, paths) = (games.clone(), picked.clone(), paths.clone());
-            let kept = unblock(move || listing::kept(&all, &picked, &paths)).await;
-            let show = |library: &mut Library, cx: &mut Context<Library>| {
-                // Another scan's list may have come meanwhile: it is newer.
-                if let Some(list) = kept.filter(|_| library.scan_seq == seq && library.picked.version() == version) {
-                    library.set(list, cx);
-                }
-            };
-            library.update(cx, show).ok();
-        }
-        let (all, scan_paths) = (games.clone(), paths.clone());
-        let (list, installs) = unblock(move || listing::scan(&all, &picked, &scan_paths)).await;
-        match library.update(cx, |library, cx| library.scan_done(list, seq, version, cx)) {
-            Ok(Scanned::Shown) => {
-                // Kept once shown: a list dropped for a newer one never reaches the next start.
-                if let Some(installs) = installs {
-                    unblock(move || installs.keep(&paths)).await;
-                }
-                return;
-            }
-            Ok(Scanned::Outdated) => {}
-            Ok(Scanned::Superseded) | Err(_) => return,
-        }
-        // Again, with the catalog as it is now.
-        if let Some(all) = catalog(registry.as_ref()).await {
-            games = Arc::new(all);
-        }
-    }
-}
-
-/// The source's games, the disk copy when there is one.
-pub(super) async fn catalog(registry: &Registry) -> Option<Vec<model::Game>> {
-    let mut snapshots = registry.games();
-    while let Some(snapshot) = snapshots.next().await {
-        match snapshot {
-            Snapshot::Cached(Some(all)) | Snapshot::Fresh(Ok(all)) => return Some(all),
-            Snapshot::Fresh(Err(_)) => return None,
-            Snapshot::Cached(None) => {}
-        }
-    }
-    None
 }

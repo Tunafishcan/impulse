@@ -5,6 +5,9 @@ use model::{AntiCheat, Art, EngineId, Offer};
 use super::*;
 use crate::{install, stores::found, tests::game};
 
+/// An archive as a version file: its first entry's date is the build.
+const VERSIONED: &[u8] = b"PK\x03\x04\0\0\0\0\0\0\0\0\x84\x52";
+
 #[test]
 fn the_index_and_install_match_ignore_only_ascii_case_in_full_store_ids() {
     let games = [game("1", Some("game.exe"), &["epic:ns:Äpp"])];
@@ -28,10 +31,9 @@ fn a_shared_store_id_still_needs_a_version_file_on_both_sides() {
 fn a_game_found_by_several_launchers_takes_the_store_its_record_lists_first() {
     let temp = tempfile::tempdir().unwrap();
     let base = temp.path();
-    // An archive as the version file: its first entry date is the build.
     for store in ["steam_5", "steam_6", "gog_7", "gog_8"] {
         fs::create_dir_all(base.join(store)).unwrap();
-        fs::write(base.join(store).join("v.jar"), b"PK\x03\x04\0\0\0\0\0\0\0\0\x84\x52").unwrap();
+        fs::write(base.join(store).join("v.jar"), VERSIONED).unwrap();
     }
     fs::create_dir_all(base.join("steam_9")).unwrap();
     let versioned = |id, ids| game(id, Some("v.jar"), ids);
@@ -54,13 +56,43 @@ fn a_game_found_by_several_launchers_takes_the_store_its_record_lists_first() {
     assert_eq!(records(&found), ["steam:5 4", "steam:6 2", "gog:7 1", "gog:8 3"], "a probed install is one only with a record");
 }
 
+fn trained(game: Game, builds: Vec<u32>) -> Game {
+    let engine = EngineId::new("e").unwrap();
+    let trainer = Offer { id: game.id.clone(), engine, cheats: 1, builds: Some(builds), revision: None, retired: false };
+    Game { trainer: Some(trainer), ..game }
+}
+
+#[test]
+fn an_install_of_no_record_names_the_version_file_its_trainer_lacks_there() {
+    let temp = tempfile::tempdir().unwrap();
+    // "steam" is a native Linux build.
+    for (dir, file) in [("steam", "metro"), ("gog", "v.jar")] {
+        fs::create_dir_all(temp.path().join(dir)).unwrap();
+        fs::write(temp.path().join(dir).join(file), VERSIONED).unwrap();
+    }
+    let app = |id: &str, dir: &str| found(id, temp.path().join(dir)).unwrap();
+    let unread = |games: &[Game], apps: &[Install]| {
+        launched(games, &index_by_store_id(games), apps, &[]).into_iter().map(|found| found.unread).collect::<Vec<_>>()
+    };
+    let named = |id, ids| game(id, Some("v.jar"), ids);
+    let lacks = Some("v.jar".to_owned());
+    let (steam, gog) = (app("steam:1", "steam"), app("gog:1", "gog"));
+    let both = [trained(named("1", &["steam:1", "gog:1"]), Vec::new())];
+    assert_eq!(unread(&both, &[steam.clone(), gog.clone()]), [lacks.clone(), None], "another launcher's copy has it");
+    assert_eq!(unread(&both, &[gog, steam.clone()]), [None, lacks.clone()], "in any order");
+    assert_eq!(unread(&both, &[app("uplay:1", "steam"), steam.clone()]), [lacks], "known by the other launcher at its folder");
+    assert_eq!(unread(&[named("1", &["steam:1"])], std::slice::from_ref(&steam)), [None], "no trainer either way");
+    let other = [both[0].clone(), game("2", None, &["steam:1"])];
+    assert_eq!(unread(&other, &[steam]), [None], "another record is the install's");
+}
+
 #[test]
 fn an_app_is_the_record_its_launcher_names_a_title_one_game_and_a_collections_own_files_stay() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("steam_1");
     fs::create_dir_all(&dir).unwrap();
     for exe in ["v.jar", "dlc.jar"] {
-        fs::write(dir.join(exe), b"PK\x03\x04\0\0\0\0\0\0\0\0\x84\x52").unwrap();
+        fs::write(dir.join(exe), VERSIONED).unwrap();
     }
     let record = |id, title: &str, name: &str, exe| Game { title_id: title.into(), name: name.into(), ..game(id, Some(exe), &["steam:1"]) };
     let mut games = [
@@ -70,14 +102,7 @@ fn an_app_is_the_record_its_launcher_names_a_title_one_game_and_a_collections_ow
         record("4", "c", "Mafia III: Faster, Baby!", "dlc.jar"),
     ];
     let builds = version::build(&dir, "v.jar", false).into_iter().collect();
-    games[1].trainer = Some(Offer {
-        id: games[1].id.clone(),
-        engine: EngineId::new("e").unwrap(),
-        cheats: 1,
-        builds: Some(builds),
-        revision: None,
-        retired: false,
-    });
+    games[1] = trained(games[1].clone(), builds);
     let by_store_id = index_by_store_id(&games);
     let matched = |name: Option<&str>| {
         let app = Install { label: name.map(str::to_owned), ..found("steam:1", dir.clone()).unwrap() };
@@ -181,7 +206,7 @@ fn a_launcher_whose_ids_no_record_has_is_matched_by_the_version_file() {
     let base = temp.path();
     for folder in ["ea", "steam", "amazon", "gog"] {
         fs::create_dir_all(base.join(folder)).unwrap();
-        fs::write(base.join(folder).join("v.jar"), b"PK\x03\x04\0\0\0\0\0\0\0\0\x84\x52").unwrap();
+        fs::write(base.join(folder).join("v.jar"), VERSIONED).unwrap();
     }
     let named = |id, name: &str, exe, store_id: &str| Game { name: name.into(), ..game(id, Some(exe), &[store_id]) };
     let games = [

@@ -16,15 +16,19 @@ impl Maps {
     /// that no board loads or erases half of it. Busy maps and a failed write answer an error: the round leaves them for
     /// the next.
     pub fn merge(&mut self, id: Ref, documents: Vec<Vec<u8>>, cx: &mut Context<Self>) -> Task<Result<Merged>> {
-        if self.board.read(cx).writes(&id) {
+        let deleted = self.own.deleted(&id);
+        if deleted && self.in_use(cx).contains(&Some(&id)) {
+            return Task::ready(Err(anyhow!("the deleted map is still on screen")));
+        }
+        if !deleted && self.board.read(cx).writes(&id) {
             return Task::ready(self.board.update(cx, |board, cx| board.merge(&documents, cx)));
         }
         let Some(claim) = state::claim(&id) else { return Task::ready(Err(anyhow!("the map's files are in use"))) };
         let paths = self.paths.clone();
         // With nothing new the files stay as they were.
-        let live = (!documents.is_empty()).then(|| self.live_map.read(cx).board.clone());
-        // Started here, in the update that took the claim: a load that waits for it needs the worker running already.
-        let work = unblock(move || claim.merge(&paths, &documents));
+        let live = (!deleted && !documents.is_empty()).then(|| self.live_map.read(cx).board.clone());
+        // Start before a board can wait for the claim.
+        let work = unblock(move || if deleted { claim.merge_deleted(&paths, &documents) } else { claim.merge(&paths, &documents) });
         cx.spawn(async move |_, cx| {
             let merged = work.await?;
             // The minimap's copy of the state is older than the files now.

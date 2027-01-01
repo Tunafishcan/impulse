@@ -9,10 +9,10 @@ use gpui_kit::{
     px, relative, rgb,
 };
 use i18n::Key;
-use model::Map;
+use model::{Map, Point};
 use tweak_ui::{
     Radius, Role, Text, tokens,
-    widgets::{Press, Size, Variant, WithTip, checkbox, clipped, icon, icon_button, keycap, pressable, text, tip},
+    widgets::{Press, Size, Variant, WithTip, capped, checkbox, clipped, icon, icon_button, pressable, text, tip},
 };
 
 use super::Card;
@@ -61,8 +61,8 @@ impl Card {
             .into_any_element()
     }
 
-    /// FOUND then TELEPORT across what is left, then TRACK under them. The last two only where the trainer and the map
-    /// allow them; their tip says why they are off.
+    /// FOUND with the first of the rest across what is left, the others under them: TELEPORT and TRACK where the trainer and
+    /// the map allow them, their tip says why they are off; I'M HERE on a map the user ties to the game.
     pub(super) fn foot(&self, place: &Place, map: &Map, board: &Board, cx: &Context<Self>) -> Div {
         let off = |button: Stateful<Div>, why: Option<Key>| match why {
             None => button.into_any_element(),
@@ -71,9 +71,12 @@ impl Card {
         let tk = tokens(cx);
         let reached = board.teleports(map) && place.destination(map, &board.saved).is_some();
         let teleport = reached.then(|| off(self.teleport(place.clone(), board, cx), board.teleport_off(board.can_teleport_to(place))));
-        let track = board.tracks(map).then(|| off(track(place.clone(), board, cx), (!board.running()).then_some(key::MAP_ROUTE_OFF)));
-        let first = h_flex().gap(tk.u(2.)).child(found(place.clone(), board, cx)).children(teleport);
-        v_flex().gap(tk.u(2.)).child(first).children(track)
+        let track = (board.tracks(map) && board.trackable(place))
+            .then(|| off(track(place.clone(), board, cx), (!board.running()).then_some(key::MAP_ROUTE_OFF)));
+        let here = board.ties(cx).and_then(|_| Some(here(board.locate(place)?.at, cx).into_any_element()));
+        let mut rest = [teleport, track, here].into_iter().flatten();
+        let first = h_flex().gap(tk.u(2.)).child(found(place.clone(), board, cx)).children(rest.next());
+        v_flex().gap(tk.u(2.)).child(first).children(rest.map(|button| h_flex().child(button)))
     }
 
     /// The cross that closes the card, as tall as a field.
@@ -205,34 +208,49 @@ fn found(place: Place, board: &Board, cx: &Context<Card>) -> Stateful<Div> {
     let found = board.locate(&place).is_some_and(|pin| pin.found);
     let name = t(cx, if found { key::MAP_FOUND } else { key::MAP_MARK_FOUND });
     let (variant, role) = if found { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
-    pressable("card-found", name.clone(), variant, role, Size::Sm, cx)
+    let face = pressable("card-found", name.clone(), variant, role, Size::Sm, cx)
         .keeps_focus()
         .flex_none()
         .max_w(relative(0.5))
         .px(tk.u(2.5))
         .aria_toggled(found.into())
         .child(checkbox("card-found-box", name, found, cx))
-        .child(clipped("card-found-label", Text::Label, t(cx, key::MAP_FOUND)).min_w_0())
-        // A cap's own line stands nearly as tall as a small button.
-        .child(keycap("card-found-key", t(cx, key::MAP_FOUND_KEY), cx).py(px(2.)).line_height(relative(1.2)))
+        .child(clipped("card-found-label", Text::Label, t(cx, key::MAP_FOUND)).min_w_0());
+    capped(face, "card-found-key", t(cx, key::MAP_FOUND_KEY), variant, role, Size::Sm, cx)
         .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.toggle_found(&place, cx))))
 }
 
-/// TRACK THIS PIN (R), or STOP TRACKING while it is the tracked one.
+/// The player stands at the pin.
+fn here(at: Point, cx: &Context<Card>) -> impl IntoElement + use<> {
+    let tk = tokens(cx);
+    let name = t(cx, key::MAP_HERE);
+    pressable("card-here", name.clone(), Variant::Outline, Role::Neutral, Size::Sm, cx)
+        .keeps_focus()
+        .flex_1()
+        .min_w_0()
+        .child(icon(Icon::Player.path(), 13., tk.color.text_2))
+        .child(clipped("card-here-label", Text::Label, name).flex_1().min_w_0())
+        .on_press(cx.listener(move |card, _, _, cx| card.board.update(cx, |board, cx| board.stand(at, cx))))
+        .tip(tip(t(cx, key::MAP_HERE_HINT)))
+}
+
+/// TRACK (R), or STOP while it is the tracked one.
 fn track(place: Place, board: &Board, cx: &Context<Card>) -> Stateful<Div> {
     let tk = tokens(cx);
     let tracked = board.is_tracked(&place);
     let name = t(cx, if tracked { key::MAP_ROUTE_STOP_TRACKING } else { key::MAP_ROUTE_TRACK });
+    // Short: FOUND may stand beside it.
+    let label = t(cx, if tracked { key::MAP_ROUTE_STOP } else { key::MAP_ROUTE_TRACK });
     let (variant, role) = if tracked { (Variant::Soft, Role::Accent) } else { (Variant::Outline, Role::Neutral) };
     let ink = if tracked { tk.color.accent.ink } else { tk.color.text_2 };
-    pressable("card-track", name.clone(), variant, role, Size::Sm, cx)
+    let face = pressable("card-track", name, variant, role, Size::Sm, cx)
         .keeps_focus()
+        .flex_1()
         .min_w_0()
         .aria_toggled(tracked.into())
         .child(icon(Icon::Navigation.path(), 13., ink))
-        .child(clipped("card-track-label", Text::Label, name).flex_1().min_w_0())
-        .child(keycap("card-track-key", t(cx, key::MAP_ROUTE_TRACK_KEY), cx).py(px(2.)).line_height(relative(1.2)))
-        .on_press(cx.listener(move |card, _, _, cx| {
-            card.board.update(cx, |board, cx| if tracked { board.untrack(cx) } else { board.track(place.clone(), cx) })
-        }))
+        .child(clipped("card-track-label", Text::Label, label).flex_1().min_w_0());
+    capped(face, "card-track-key", t(cx, key::MAP_ROUTE_TRACK_KEY), variant, role, Size::Sm, cx).on_press(cx.listener(
+        move |card, _, _, cx| card.board.update(cx, |board, cx| if tracked { board.untrack(cx) } else { board.track(place.clone(), cx) }),
+    ))
 }

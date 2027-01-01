@@ -1,6 +1,11 @@
 //! The one call from "this game process" to "a trainer running in it".
 
-use std::{iter, path::Path, time::Duration};
+use std::{
+    iter,
+    path::Path,
+    pin::pin,
+    time::{Duration, Instant},
+};
 
 use agent::Image;
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -20,12 +25,16 @@ use super::{
 use crate::{
     binary,
     install::{PUBLISHERS, binaries, trainer_host},
-    texts::{SERVICE_SILENT, SERVICE_TAKEN, text},
+    texts::{SERVICE_BLOCKED, SERVICE_SILENT, SERVICE_TAKEN, text},
     tophat::{Channel, Event, Outcome, Run, Server, Session, within},
     trainer::Activate,
 };
 
-const DIAL_IN_WITHIN: Duration = Duration::from_secs(45);
+/// WeMod's own steps.
+const ADGUARD_GUIDE: &str =
+    "https://community.wemod.com/t/mods-fail-to-inject-when-adguards-filter-traffic-is-enabled-for-the-games-exe/378279/3";
+/// For the service, and once a connection was cut: it does not try again, but the cut one may have been another program's.
+const DIAL_IN_WITHIN: [Duration; 2] = [Duration::from_secs(45), Duration::from_secs(10)];
 // The wait for the last session's service to leave the process.
 const TEARDOWN_WITHIN: Duration = Duration::from_secs(30);
 // The wait for the game to take input before any trainer goes in.
@@ -63,6 +72,11 @@ impl model::Session for Attached {
                 Outcome::Failed(code) => refused(&format!("the trainer refused it (code {code})")),
                 Outcome::PutBack => refused("the trainer turned it back off"),
                 Outcome::Set | Outcome::Changed => Ok(()),
+                // As in Wand, which waits on with the value shown: a late trainer still applies it.
+                Outcome::Unanswered => {
+                    log::warn!("no verdict for {key:?}, taken as set");
+                    Ok(())
+                }
             }
         }
         .boxed()
@@ -98,6 +112,7 @@ pub async fn attach(server: &Server, trainerlib: &Path, game: Game<'_>) -> Resul
     let held = hold(process, activate).await?;
 
     let client_id = Uuid::new_v4().to_string();
+    let since = Instant::now();
     // Before the injection: the service dials in as soon as it starts.
     let waiting = server.expect(&client_id);
     let (port, id, dumps) = (server.port, client_id.clone(), game.dump_base.to_owned());
@@ -109,9 +124,12 @@ pub async fn attach(server: &Server, trainerlib: &Path, game: Game<'_>) -> Resul
     .await
     .map_err(unless_marked(FailureKind::LoadFailed))?;
 
-    let Some(channel) = dial_in(server, waiting, process, host.as_ref()).await? else {
+    let Some(channel) = dial_in(server, waiting, since, DIAL_IN_WITHIN, process, host.as_ref()).await? else {
         let silent = if taken {
             Failure::new(FailureKind::LoadFailed).saying(text(SERVICE_TAKEN))
+        } else if server.cut_since(since) {
+            // Seen with AdGuard.
+            Failure::new(FailureKind::LoadFailed).saying(text(SERVICE_BLOCKED)).guided("AdGuard", ADGUARD_GUIDE)
         } else {
             // Seen with an outdated Wand.
             Failure::new(FailureKind::SetupNeeded).saying(text(SERVICE_SILENT))
@@ -162,13 +180,21 @@ async fn open(trainerlib: &Path, game: &Game<'_>) -> Result<(Files, Option<Train
 async fn dial_in(
     server: &Server,
     waiting: oneshot::Receiver<Channel>,
+    since: Instant,
+    [silent, cut]: [Duration; 2],
     game: &Process,
     host: Option<&TrainerHost>,
 ) -> Result<Option<Channel>> {
     // The game first, as the host goes with it.
     let watched: Vec<Process> = iter::once(game).chain(host.map(|host| &host.process)).cloned().collect();
     let exit = unblock(move || agent::exit(&watched)).await?;
-    match within(&server.runtime, DIAL_IN_WITHIN, future::select(waiting, exit)).await {
+    let dialed = future::select(waiting, exit);
+    let dialed = match within(&server.runtime, silent, future::select(dialed, pin!(server.cut(since)))).await {
+        None => None,
+        Some(Either::Left((dialed, _))) => Some(dialed),
+        Some(Either::Right((_, dialed))) => within(&server.runtime, cut, dialed).await,
+    };
+    match dialed {
         None => Ok(None),
         Some(Either::Left((channel, _))) => Ok(Some(channel.context("the server dropped the service")?)),
         Some(Either::Right((process, _))) => {
@@ -228,7 +254,7 @@ impl Drop for Held {
 
 #[cfg(test)]
 mod tests {
-    use std::{env, fs, path::PathBuf, thread::sleep};
+    use std::{env, fs, net::TcpStream, path::PathBuf, process, thread::sleep};
 
     use futures::executor::block_on;
     use serde_json::Value;
@@ -237,6 +263,17 @@ mod tests {
 
     fn var(name: &str) -> Option<String> {
         env::var(format!("IMPULSE_E2E_{name}")).ok()
+    }
+
+    #[test]
+    fn a_cut_connection_ends_the_wait_for_the_service_early() {
+        let server = Server::start().unwrap();
+        let game = agent::of(process::id()).unwrap();
+        let (since, waiting) = (Instant::now(), server.expect("client"));
+        drop(TcpStream::connect(("127.0.0.1", server.port)).unwrap());
+        let patience = [Duration::from_secs(60), Duration::from_millis(50)];
+        let dialed = block_on(dial_in(&server, waiting, since, patience, &game, None)).unwrap();
+        assert!(dialed.is_none() && since.elapsed() < patience[0] / 2);
     }
 
     /// Hand-run against a game at its main menu; the variables are in the ignore reason below.

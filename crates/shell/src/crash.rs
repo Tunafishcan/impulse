@@ -37,7 +37,7 @@ pub fn install() {
 pub fn watch(runs: &Entity<Runs>, cx: &mut App) {
     cx.subscribe(runs, |runs, event: &RunEvent, cx| {
         if event.changes_state() {
-            follow(runs.read(cx).live_slots().map(|slot| &slot.run.session));
+            follow(runs.read(cx).live_slots().map(|slot| &slot.trainer.session));
         }
     })
     .detach();

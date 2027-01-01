@@ -71,6 +71,22 @@ impl Board {
         self.locate(&cached.or_else(|| pin.place(map))?)
     }
 
+    /// What tracking `place` goes on with: a hidden pin leaves it to the top copy that stands in for it. As `locate_at`,
+    /// by the enabled packs.
+    pub(in crate::map) fn followed(&self, place: &Place) -> Option<Place> {
+        let Place::Map(index) = place else { return Some(place.clone()) };
+        let (id, saved) = (self.map.ready()?.pins.get(*index)?.id.as_str(), self.saved.clone().effective());
+        if !saved.hides(id) {
+            return Some(place.clone());
+        }
+        let copy = saved.pins().rev().find(|copy| copy.stands_for() == Some(id))?;
+        Some(Place::Mine(copy.id.clone()))
+    }
+
+    pub fn trackable(&self, place: &Place) -> bool {
+        self.followed(place).as_ref() == Some(place)
+    }
+
     /// The way from the player to `to`, while the trainer places the player now.
     pub fn course(&self, to: &Located) -> Option<Course> {
         self.course_by(to.at, to.position)
@@ -130,10 +146,43 @@ impl Board {
 
     /// R: the open card's pin or mark; again, stops.
     pub fn track_selected(&mut self, cx: &mut Context<Self>) {
-        let Some(place) = self.card.clone().filter(|_| self.can_track()) else { return };
+        let Some(place) = self.card.clone().filter(|place| self.can_track() && self.trackable(place)) else { return };
         match self.is_tracked(&place) {
             true => self.untrack(cx),
             false => self.track(place, cx),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::PathBuf, rc::Rc};
+
+    use client::storage::Paths;
+    use model::{Map, Pin};
+
+    use super::*;
+    use crate::map::fixture::{blank, pin};
+
+    #[test]
+    fn tracking_a_hidden_pin_goes_to_its_top_copy_or_ends_and_a_filter_leaves_it() {
+        let pins = ["a", "b"].map(|id| Pin { id: id.into(), ..pin(0.5, 0.5) }).into();
+        let map = Rc::new(Map { pins, ..blank() });
+        let mut board = Board::new(Paths::new(""), PathBuf::new());
+        board.map = Load::Ready(map.clone());
+        let [a, b] = [0, 1].map(Place::Map);
+        let saved = Rc::make_mut(&mut board.saved);
+        saved.view_mut().filters.found_only = true;
+        saved.toggle_hidden("a");
+        assert_eq!((board.followed(&a), board.followed(&b)), (None, Some(b.clone())));
+        let saved = Rc::make_mut(&mut board.saved);
+        saved.clone_pin(&map, &map.pins[1]);
+        let top = Place::Mine(saved.clone_pin(&map, &map.pins[1]));
+        // Compared with the original too, as the phone has it.
+        for original in [false, true] {
+            Rc::make_mut(&mut board.saved).set_original(original);
+            assert_eq!(board.followed(&b), Some(top.clone()));
+            assert!(!board.trackable(&b) && board.trackable(&top));
         }
     }
 }

@@ -12,10 +12,10 @@ use model::{Map, Point};
 use rustc_hash::FxHashMap as HashMap;
 
 use self::order::Layer;
-use super::marker::{Sprite, appearance, corner};
+use super::marker::{Sprite, corner};
 use crate::map::{
-    board::{Board, Marks, Place, plane},
-    markers::{GroupIcon, Look, Marker, MarkerPalette, SIZE, TIP},
+    board::{Board, Marks, Place},
+    markers::{GroupIcon, Look, Marker, MarkerPalette, SIZE, TIP, appearance},
     stage::{
         Stage,
         camera::{Camera, Pixel},
@@ -135,7 +135,7 @@ impl Batch {
         let marks = Layer::new(
             map.pins.len(),
             marks.inventory(map).map(|(mark, fill, face, found)| {
-                add(plane(mark.at), (Marker { fill, look: Look::Plain, found, level: None }, face));
+                add(mark.drawn_on(map), (Marker { fill, look: Look::Plain, found, level: None }, face));
                 Place::Mine(mark.id.clone())
             }),
         );
@@ -147,21 +147,19 @@ impl Batch {
         Some(Self { buffer, styles, pending, inactive: Vec::new(), pins, marks })
     }
 
-    fn refresh(&mut self, singles: Option<&[pins::Marker]>, marks: Option<&Marks>) {
+    fn refresh(&mut self, map: &Map, singles: Option<&[pins::Marker]>, marks: Option<&Marks>) {
         let styles = &self.styles;
         if let Some(pins) = singles {
             let current = pins.iter().map(|m| (Place::Map(m.pin), m.found));
             self.pins.reconcile(&mut self.buffer, current, |found, instance| styles[instance.slot as usize].0.found == found);
         }
         if let Some(marks) = marks {
-            let current = marks.order(None).map(|pin| (Place::Mine(pin.id.clone()), pin));
+            let current = marks.order(map, None).map(|pin| (Place::Mine(pin.id.clone()), pin));
             self.marks.reconcile(&mut self.buffer, current, |pin, instance| {
                 let (fill, face, found) = marks.appearance(pin);
                 let (style, icon) = &styles[instance.slot as usize];
-                instance.position == [pin.at.0 as f32, pin.at.1 as f32]
-                    && style.fill == fill
-                    && style.found == found
-                    && icon.as_ref() == face
+                let at = pin.drawn_on(map);
+                instance.position == [at.x as f32, at.y as f32] && style.fill == fill && style.found == found && icon.as_ref() == face
             });
         }
         let show_pins = singles.is_some() && self.pins.retained();
@@ -237,7 +235,7 @@ impl Snapshot {
         self.batch = None;
     }
 
-    pub(super) fn prepare(&mut self, stage: &mut Stage, camera: Camera, marks: &Marks, cx: &App) -> Option<&mut Batch> {
+    pub(super) fn prepare(&mut self, stage: &mut Stage, map: &Map, camera: Camera, marks: &Marks, cx: &App) -> Option<&mut Batch> {
         // Keep f64 for subpixel precision at extreme zoom.
         if camera.span * f64::from(self.device) > 2_097_152. {
             return None;
@@ -249,7 +247,7 @@ impl Snapshot {
             _ => None,
         };
         if self.dirty || self.apart != singles.is_some() {
-            batch.refresh(singles, self.dirty.then_some(marks));
+            batch.refresh(map, singles, self.dirty.then_some(marks));
             self.apart = singles.is_some();
             self.dirty = false;
         }

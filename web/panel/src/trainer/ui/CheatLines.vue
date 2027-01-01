@@ -63,13 +63,14 @@ function canFocus(item: LineItem) {
             :open="item.open"
             :disabled="filtered"
             @update:open="emit('fold', item.shown.section.key, $event)" />
+        <!-- A group's header stands with the rows beside the group; `line.level` is that of its own. -->
         <TwCollapsible
             v-else-if="item.kind === 'fold'"
             :inline="item.line.line === 'unsupported'"
             :open="item.open"
             :disabled="filtered"
             :title="titleOf(item)"
-            :level="item.line.level"
+            :level="item.line.line === 'group' ? item.line.level - 1 : item.line.level"
             @update:open="emit('fold', item.line.key, $event)" />
         <CheatItem
             v-else

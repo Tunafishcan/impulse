@@ -34,14 +34,17 @@ impl Saved {
             }
         }
         let mut live = self.my_pins().count();
+        // The account names the source map, not the game whose camera the user tied to it.
+        let native = map.tied_to.is_none() && !map.untied();
         for pin in &account.pins {
-            let at = pin.at.or_else(|| pin.position.zip(map.frame.as_ref()).map(|(position, frame)| frame.to_map(position)));
+            let position = pin.position.filter(|_| native);
+            let at = pin.at.or_else(|| position.zip(map.frame.as_ref()).map(|(position, frame)| frame.to_map(position)));
             // A plane point out of range would be written as null, and the file not read again.
             let Some(at) = at.filter(|at| at.x.is_finite() && at.y.is_finite()) else { continue };
             let id = match taken.get(&pin.id) {
                 Some(&index) if self.mine.pins[index].deleted => continue,
                 Some(&index) => {
-                    imported.updated += usize::from(self.refresh(index, pin, at));
+                    imported.updated += usize::from(self.refresh(index, map, pin, at, position));
                     self.mine.pins[index].id.clone()
                 }
                 None => {
@@ -50,7 +53,7 @@ impl Saved {
                     live += 1;
                     imported.added += 1;
                     let (name, description, account) = (pin.name.clone(), pin.description.clone(), Some(pin.id.clone()));
-                    self.push(UserPin { name, description, account, ..UserPin::new(at, pin.position, color) })
+                    self.push(UserPin { name, description, account, ..UserPin::new(at, position.map(|p| (map, p)), color) })
                 }
             };
             if pin.found {
@@ -60,18 +63,19 @@ impl Saved {
         imported
     }
 
-    /// Brings the user's pin at `index` up to the account's `pin`, now at `at`; whether it changed.
-    fn refresh(&mut self, index: usize, pin: &AccountPin, at: Point) -> bool {
+    fn refresh(&mut self, index: usize, map: &Map, pin: &AccountPin, at: Point, position: Option<[f64; 3]>) -> bool {
         let kept = &self.mine.pins[index];
         let color = pin.color.unwrap_or(kept.color);
-        let fresh = (&pin.name, &pin.description, color, (at.x, at.y), pin.position);
-        if fresh == (&kept.name, &kept.description, kept.color, kept.at, kept.position) {
+        let moved = kept.moved_at_source(map, at, position);
+        if !moved && (&pin.name, &pin.description, color) == (&kept.name, &kept.description, kept.color) {
             return false;
         }
         let id = kept.id.clone();
         self.touch_pin(&id, |kept| {
-            (kept.name, kept.description) = (pin.name.clone(), pin.description.clone());
-            (kept.color, kept.at, kept.position) = (color, (at.x, at.y), pin.position);
+            (kept.name, kept.description, kept.color) = (pin.name.clone(), pin.description.clone(), color);
+            if moved {
+                kept.place(at, position.map(|p| (map, p)));
+            }
         });
         true
     }

@@ -14,13 +14,14 @@ pub mod sources;
 mod tests;
 pub mod titles;
 
-use std::{cmp::Ordering, collections::HashMap, sync::Arc};
+use std::{cmp::Ordering, collections::HashMap, path::Path, sync::Arc};
 
 use launchers::Found;
 use model::{EngineId, Imported, Ref};
 
 pub use choice::{Choice, Chosen, Removed, Selections, Tab};
 pub use edition::Edition;
+use edition::known_by;
 pub use find::Find;
 pub(crate) use game::store_of;
 use game::title;
@@ -29,7 +30,7 @@ pub use holds::{Hold, Holds};
 pub use id::GameId;
 pub use land::Landing;
 pub use launchers::{Store, store_icon};
-pub use rows::{Installs, Picked, PickedSnapshot, browse, changed, kept, scan};
+pub use rows::{Installs, Picked, PickedSnapshot, browse, kept, scan};
 pub use titles::Links;
 
 pub struct Library {
@@ -95,6 +96,19 @@ impl Library {
 
     pub fn game(&self, id: &GameId) -> Option<&Arc<Game>> {
         self.games.get(*self.by_id.get(id)?)
+    }
+
+    /// Whether the row `id` is of `record`'s title.
+    pub fn lists(&self, id: &GameId, record: &model::Game) -> bool {
+        self.game(id).and_then(|game| game.record.as_deref()).is_some_and(|own| title(own) == title(record))
+    }
+
+    /// Whether `exe`, listed as `id`, is what one of `owners` is known by, and not its row's title: older builds could
+    /// keep it as another game's.
+    pub fn mistaken(&self, id: &GameId, exe: &Path, owners: &[&model::Game]) -> bool {
+        let Some(own) = self.game(id).and_then(|game| game.record.as_deref()) else { return false };
+        let mut known = owners.iter().filter(|owner| known_by(owner, exe)).peekable();
+        known.peek().is_some() && !known_by(own, exe) && known.all(|owner| title(owner) != title(own))
     }
 
     fn game_mut(&mut self, id: &GameId) -> Option<&mut Game> {

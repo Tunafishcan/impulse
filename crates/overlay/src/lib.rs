@@ -3,13 +3,14 @@
 
 mod canvas;
 mod files;
+mod models;
 #[cfg(test)]
 mod tests;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use model::{Canvas, Failure, OverlayDll, Process};
+use model::{Canvas, Failure, OverlayDll, Process, World};
 
 use self::files::{Files, PREFIX};
 
@@ -43,6 +44,10 @@ impl Overlay {
 impl OverlayDll for Overlay {
     fn enter(&self, game: &Process) -> Result<Canvas, Failure> {
         self.try_enter(game).map_err(Failure::from)
+    }
+
+    fn over(&self, game: &Process, known: &[String], now: bool) -> Result<World, Failure> {
+        canvas::over(game.pid, known, now).map_err(Failure::from)
     }
 
     fn release(&self) -> Option<String> {

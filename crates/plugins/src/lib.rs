@@ -34,13 +34,11 @@ pub use store::Store;
 
 // Far past a Rust guest's size (a real one is about 170 KB).
 const MODULE: u64 = 16 << 20;
-// The one store a plugin keeps: its answers.
 const ANSWERS: &str = "answers";
-// What a download may bring back, and how long it may take.
 const DOWNLOAD: u64 = 64 << 20;
 const DOWNLOAD_TIME: Duration = Duration::from_secs(60);
 
-pub struct Plugin(Arc<Inner>);
+struct Plugin(Arc<Inner>);
 
 struct Inner {
     manifest: Manifest,
@@ -53,7 +51,6 @@ struct Inner {
     texts: Files,
     /// Keys `Maps::refresh` marked: asked again whatever their age, until an answer arrives.
     stale: Mutex<HashSet<String>>,
-    /// How the last guest call ended, if it failed.
     failure: Mutex<Option<Failure>>,
 }
 
@@ -80,7 +77,7 @@ impl Plugin {
     }
 
     /// How its last guest call ended, if it failed; a call that succeeds clears it.
-    pub fn failure(&self) -> Option<Failure> {
+    fn failure(&self) -> Option<Failure> {
         self.0.failure.lock().clone()
     }
 }

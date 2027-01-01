@@ -60,7 +60,7 @@ function only() {
         </div>
         <template v-else>
             <div class="shrink-0 px-u-3 py-u-2">
-                <TwInput v-model="query" size="lg" type="search" maxlength="80" clear :placeholder="search" :aria-label="search">
+                <TwInput v-model="query" type="search" maxlength="80" clear :placeholder="search" :aria-label="search">
                     <template #leading><TwIcon name="icon-[lucide--search]" class="text-fg-3" /></template>
                 </TwInput>
             </div>

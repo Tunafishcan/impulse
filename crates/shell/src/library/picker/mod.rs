@@ -1,62 +1,41 @@
-//! `+ ADD`: a game by its executable, then its trainer when there is a choice (`add`). The name list (`list`) tells
-//! which of several catalog games it is, finds one for it by name, and chooses a listed game's trainer.
+//! A picker owns pending file requests. Each dialog owns its rows through the exit animation.
 
 mod add;
 mod list;
 
 use std::path::PathBuf;
 
-use gpui_kit::{App, Context, Entity, IntoElement, Render, Window, div};
-use i18n::Key;
+use gpui_kit::{App, Context, Entity, Window};
 use model::Ref;
-use tweak_ui::widgets::{DialogHandle, dialog};
+use tweak_ui::widgets::{Dialog, DialogHandle};
 
-use self::{add::Adding, list::List};
 use super::Library;
 use crate::ui::{
-    dialog::{Kept, card, headed, show},
+    dialog::{Kept, show},
     input::{Pick, ask_paths},
     key,
-    text::t,
 };
-
-/// What the dialog shows.
-enum Shown {
-    List(List),
-    Add(Adding),
-}
 
 pub struct GamePicker {
     library: Entity<Library>,
-    /// What the last dialog showed: it stays for the card's exit, and the next one replaces it.
-    shown: Option<Shown>,
     dialog: Option<DialogHandle>,
-    /// Moved on by a dismissal: a file asked or looked up before it lands nowhere.
+    /// Dismissal invalidates outstanding file prompts and lookups.
     asked: u64,
 }
 
 impl GamePicker {
     pub fn new(library: Entity<Library>) -> Self {
-        Self { library, shown: None, dialog: None, asked: 0 }
+        Self { library, dialog: None, asked: 0 }
     }
 
     pub fn is_open(&self, cx: &App) -> bool {
         self.dialog.is_open(cx)
     }
 
-    fn title(&self) -> Key {
-        match &self.shown {
-            Some(Shown::List(list)) => list.title(),
-            _ => key::PICKER_TITLE,
-        }
-    }
-
-    /// Asks for the game's executable, then adds it as `add_exe` does.
     pub fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.ask_exe(window, cx, |view, exe, window, cx| view.look_up(exe, None, window, cx));
+        self.ask_exe(window, cx, |view, exe, window, cx| view.look_up(exe, None, None, window, cx));
     }
 
-    /// The file prompt for an executable, then `then` with it, unless the dialog was let go since.
     fn ask_exe(
         &mut self,
         window: &mut Window,
@@ -76,21 +55,19 @@ impl GamePicker {
         .detach();
     }
 
-    /// Adds the game whose executable `exe` is: opens it when added before, else asks which game or which trainer
-    /// where there is a choice.
     pub fn add_exe(&mut self, exe: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.look_up(exe, None, window, cx);
+        self.look_up(exe, None, None, window, cx);
     }
 
-    fn look_up(&mut self, exe: PathBuf, card: Option<DialogHandle>, window: &mut Window, cx: &mut Context<Self>) {
+    fn look_up(&mut self, exe: PathBuf, card: Option<DialogHandle>, selected: Option<Ref>, window: &mut Window, cx: &mut Context<Self>) {
         let (found, asked) = (self.library.update(cx, |library, cx| library.find(exe, cx)), self.asked);
         cx.spawn_in(window, async move |view, cx| {
             let found = found.await;
             view.update_in(cx, |view, window, cx| {
-                // Its card closed since (Cancel, ×, Add): its CHANGE went with it.
+                // A Change request belongs to the card that opened the file picker.
                 let live = card.as_ref().is_none_or(|card| card.is_open(cx));
                 if view.asked == asked && live {
-                    view.offer(found, window, cx);
+                    view.offer(found, selected, window, cx);
                 }
             })
             .ok();
@@ -98,51 +75,23 @@ impl GamePicker {
         .detach();
     }
 
-    /// ADD GAME MANUALLY: asks for the executable of the catalog record `record` and adds it as that game.
     pub fn add_to(&mut self, record: Ref, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_exe(window, cx, move |view, exe, _, cx| view.library.update(cx, |library, cx| library.add_as(exe, &record, cx)));
     }
 
-    /// Closes the dialog, as entering the overlay does; a file still asked for or looked up is let go.
     pub fn dismiss(&mut self, window: &mut Window, cx: &mut App) {
         self.asked += 1;
         self.dialog.close(window, cx);
     }
 
-    /// Shows `shown` in a dialog of its own: a late answer (ADD GAME's file lookup) may come while the search is
-    /// open, and replaces it.
-    fn open(&mut self, shown: Shown, window: &mut Window, cx: &mut Context<Self>) {
+    fn open(&mut self, dialog: Dialog, window: &mut Window, cx: &mut Context<Self>) {
         self.dialog.close(window, cx);
-        let adding = matches!(shown, Shown::Add(_));
-        self.shown = Some(shown);
-        let (view, closed) = (cx.entity(), cx.weak_entity());
-        let body = view.clone();
-        let opened = dialog(t(cx, self.title()), move |handle, _, cx| {
-            let title = t(cx, body.read(cx).title());
-            match adding {
-                true => card(title, Some(handle), body.clone(), cx),
-                false => headed(title, 520., Some(handle), body.clone(), cx),
-            }
-        })
-        .on_close(move |_, cx| {
-            // Whoever waits on it (the overlay's focus) reads `is_open` again.
-            closed.update(cx, |_, cx| cx.notify()).ok();
+        let picker = cx.weak_entity();
+        let dialog = dialog.on_close(move |_, cx| {
+            // The overlay needs to restore focus after the last picker closes.
+            picker.update(cx, |_, cx| cx.notify()).ok();
         });
-        let opened = match adding {
-            true => opened.on_confirm(move |_, window, cx| view.update(cx, |view, cx| view.confirm_add(window, cx))),
-            false => opened,
-        };
-        self.dialog = show(opened, window, cx);
-    }
-}
-
-impl Render for GamePicker {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        match &self.shown {
-            Some(Shown::List(list)) => self.list_body(list, cx),
-            Some(Shown::Add(adding)) => self.add_body(adding, cx),
-            None => div().into_any_element(),
-        }
+        self.dialog = show(dialog, window, cx);
     }
 }
 

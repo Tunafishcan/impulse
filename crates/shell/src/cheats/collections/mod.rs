@@ -83,7 +83,7 @@ impl CheatList {
     }
 
     fn can_switch(&self, collection: &Collection, shown: &Shown, cx: &App) -> bool {
-        shown.running && (shown.on == Some(collection.id) || self.sheet(cx).is_some_and(|sheet| sheet.applies(collection)))
+        shown.running && self.sheet(cx).is_some_and(|sheet| sheet.can_toggle(collection))
     }
 
     /// The collection whose members and values the rows show and set, in place of the game's.

@@ -19,7 +19,7 @@ const VERSION: u32 = 1;
 /// A mark's key, an id of the map's source: bounded, as it is read from a file another PC wrote.
 const MAX_KEY: usize = 512;
 /// A stamp is milliseconds since 1970: this is past the year 30000, so a stamp can always be moved past.
-const MAX_STAMP: u64 = 1 << 50;
+pub(in crate::map) const MAX_STAMP: u64 = 1 << 50;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Replica {
@@ -122,10 +122,13 @@ pub struct Merged {
 
 /// Merges the documents other PCs wrote into map `id`'s files, a map no board holds, and gives what this PC then holds.
 /// Nothing is written when nothing is new. Blocking.
-pub(crate) fn merge_files(paths: &Paths, id: &Ref, documents: &[Vec<u8>]) -> Result<Merged> {
+pub(crate) fn merge_files(paths: &Paths, id: &Ref, documents: &[Vec<u8>], deleted: bool) -> Result<Merged> {
     let mut saved = Saved::open(paths, id).context("the map's older state is not taken over")?;
     ensure!(saved.progress.saves() && saved.mine.saves(), "the map's state is of another version");
-    if saved.merge_documents(documents)?.is_some() {
+    let changed = saved.merge_documents(documents)?.is_some();
+    if deleted {
+        saved.erase(paths, id)?;
+    } else if changed {
         saved.commit()?;
     }
     Ok(saved.merged(id))
@@ -136,8 +139,10 @@ impl Preset {
     pub(super) fn check(&self) -> Result<()> {
         ensure!(self.icons.iter().all(|icon| media::canonical(&icon.media, true)), "an icon of an odd name");
         for pin in &self.pins {
-            let placed = [pin.at.0, pin.at.1].into_iter().chain(pin.position.into_iter().flatten()).all(f64::is_finite);
-            ensure!(placed && pin.media.iter().all(|name| media::canonical(name, false)), "a pin out of place or of odd files");
+            ensure!(
+                pin.valid_location() && pin.media.iter().all(|name| media::canonical(name, false)),
+                "a pin out of place or of odd files"
+            );
         }
         Ok(())
     }
@@ -205,7 +210,7 @@ mod tests {
     use crate::{
         map::state::{
             PinEdit,
-            tests::{id, map},
+            tests::{id, map, tied},
         },
         storage::temp_paths,
     };
@@ -222,6 +227,32 @@ mod tests {
         a.merge(&from_b);
         b.merge(&from_a);
         assert_eq!(a.replica(map).bytes(), b.replica(map).bytes(), "the two end alike");
+    }
+
+    #[test]
+    fn sync_carries_the_position_and_its_game_together() {
+        let (a, b, m) = (tied("a", 0.5), tied("b", -0.5), id("bay"));
+        let (mut first, mut second) = (Saved::default(), Saved::default());
+        let at = Point { x: 0.5, y: 0.5 };
+        let id = first.add_pin(at, Some((&a, [0., 0., 7.])), String::new(), None);
+        let bytes = first.replica(&m).bytes();
+        let mut old: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        let pin = old["mine"]["pins"][0].as_object_mut().unwrap();
+        assert!(!pin.contains_key("position"), "older builds see only the picture point");
+        pin.remove("tied_position").unwrap();
+        let older = serde_json::to_vec(&old).unwrap();
+        for documents in [[older.clone(), bytes.clone()], [bytes, older]] {
+            let mut merged = Saved::default();
+            merged.merge_documents(&documents).unwrap();
+            let pin = merged.pin(&id).unwrap();
+            assert_eq!((pin.position_on(&a), pin.position_on(&b)), (Some([0., 0., 7.]), None));
+        }
+        second.merge_documents(&[first.replica(&m).bytes()]).unwrap();
+        second.place_pin(&id, [1024., 0., 4.], &b);
+        first.merge_documents(&[second.replica(&m).bytes()]).unwrap();
+        let pin = first.pin(&id).unwrap();
+        assert_eq!((pin.position_on(&a), pin.position_on(&b)), (None, Some([1024., 0., 4.])));
+        assert_eq!(first.replica(&m).bytes(), second.replica(&m).bytes());
     }
 
     #[test]

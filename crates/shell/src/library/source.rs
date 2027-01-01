@@ -1,17 +1,23 @@
 //! Which install and edition a game uses, and the executable the user gives it.
 
 use std::{
-    iter,
+    iter, mem,
     path::{Path, PathBuf},
     sync::Arc,
 };
 
 use blocking::unblock;
 use client::library::{Forgotten, Game, GameId, sources};
-use gpui_kit::Context;
+use gpui_kit::{Context, Task};
 use model::Ref;
 
 use super::{Library, LibraryEvent, OwnersChanged};
+
+pub(super) struct Picking {
+    exe: PathBuf,
+    record: Option<Ref>,
+    _read: Option<Task<()>>,
+}
 
 impl Library {
     /// Uses the game's install in use, or its `other` one, as its `edition` (by file, where it has several), unless a
@@ -67,36 +73,55 @@ impl Library {
         cx.emit(LibraryEvent::Switched);
     }
 
-    /// Makes `exe` the source of a listed game, read as the catalog record `record` (its own when `None`). A run may take
-    /// the game while the executable is read: it is asked again then.
-    pub fn pick(&mut self, id: GameId, exe: PathBuf, record: Option<&Ref>, cx: &mut Context<Self>) {
-        let Some(game) = self.game(&id).filter(|_| !self.holds.holds(&id)) else { return };
-        let chosen = record.and_then(|record| self.list.as_ref()?.catalog.iter().find(|game| game.id == *record));
-        let source = chosen.map_or_else(|| game.record.clone(), |record| Some(Arc::new(record.clone())));
-        let catalog = self.list.as_ref().map(|list| list.catalog.clone()).unwrap_or_default();
-        let reading = id.clone();
-        let task = cx.spawn(async move |library, cx| {
-            let Some(install) = unblock(move || sources::pick(source.as_deref(), &catalog, &exe)).await else { return };
-            library
-                .update(cx, |library, cx| {
-                    if library.holds.holds(&id) {
-                        return;
-                    }
-                    match &mut library.list {
-                        Some(list) => list.pick(&id, install, &mut library.picked, &mut library.selections),
-                        None => library.picked.keep(&id, &install),
-                    }
-                    library.switched(cx);
-                })
-                .ok();
-        });
-        self.picking.insert(reading, task);
+    /// Pending reads belong to the catalog that resolves their editions. A replacement retries the latest pick per game.
+    pub(super) fn retry_picks(&mut self, cx: &mut Context<Self>) {
+        for (id, pick) in mem::take(&mut self.picking) {
+            self.pick(id, pick.exe, pick.record.as_ref(), cx);
+        }
     }
 
-    /// The listed game `exe`, maybe one of `games[at]`, was added as before, or another edition in its folder was.
+    pub fn pick(&mut self, id: GameId, exe: PathBuf, record: Option<&Ref>, cx: &mut Context<Self>) {
+        let Some(game) = self.game(&id).filter(|_| !self.holds.holds(&id)) else { return };
+        let record = record.or_else(|| game.record_id()).cloned();
+        let catalog = self.catalog.clone();
+        let current = self.list.as_ref().is_some_and(|list| Arc::ptr_eq(&list.catalog, &catalog));
+        let read = current.then(|| {
+            let (id, record, exe) = (id.clone(), record.clone(), exe.clone());
+            cx.spawn(async move |library, cx| {
+                let install = unblock(move || {
+                    let source = match record {
+                        Some(id) => Some(catalog.iter().find(|game| game.id == id)?),
+                        None => None,
+                    };
+                    sources::pick(source, &catalog, &exe)
+                })
+                .await;
+                library
+                    .update(cx, |library, cx| {
+                        let Some(list) = library.list.as_mut().filter(|list| Arc::ptr_eq(&list.catalog, &library.catalog)) else { return };
+                        library.picking.remove(&id);
+                        let Some(install) = install.filter(|_| !library.holds.holds(&id)) else { return };
+                        list.pick(&id, install, &mut library.picked, &mut library.selections);
+                        library.switched(cx);
+                    })
+                    .ok();
+            })
+        });
+        self.picking.insert(id, Picking { exe, record, _read: read });
+    }
+
+    /// The listed game `exe`, maybe one of `games[at]`, was added as before, or another edition in its folder was. One
+    /// kept as the wrong game is none of them: it is added anew.
     pub fn added(&self, exe: &Path, games: &[model::Game], at: &[usize]) -> Option<GameId> {
-        let ids = iter::once(GameId::exe(exe)).chain(at.iter().map(|&at| sources::added(games, at, exe)));
-        ids.into_iter().find(|id| self.game(id).is_some())
+        let ids = iter::once(GameId::exe(exe)).chain(at.iter().map(|&at| sources::added(games, at, exe).0));
+        let owners: Vec<_> = at.iter().map(|&at| &games[at]).collect();
+        let list = self.list.as_ref()?;
+        ids.into_iter().find(|id| list.game(id).is_some() && !list.mistaken(id, exe, &owners))
+    }
+
+    /// Whether the listed game `id` is of `record`'s title, or runs: then it stays what it is.
+    pub(super) fn lists(&self, id: &GameId, record: &model::Game) -> bool {
+        self.list.as_ref().is_some_and(|list| list.lists(id, record)) || self.game(id).is_some() && self.holds.holds(id)
     }
 
     /// Opens a listed game with `exe` as its source. One added from it before keeps the executable it has since, but for

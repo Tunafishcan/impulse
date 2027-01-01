@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Instant};
 use anyhow::Context as _;
 use blocking::unblock;
 use client::media::{self, Fetched};
-use gpui_kit::{Bounds, Context, Corners, RenderImage, Window, point, px};
+use gpui_kit::{Bounds, Context, Corners, Pixels, RenderImage, Window, point, px};
 use image::{DynamicImage, Frame, RgbaImage};
 use model::Tiles;
 
@@ -32,7 +32,13 @@ fn seen(pyramid: &Tiles, camera: &Camera, level: u8, area: Pixel) -> impl Iterat
 impl Stage {
     /// Draws `camera`'s tiles and loads `end`'s, the view it is on its way to.
     pub(super) fn paint_tiles(&mut self, pyramid: &Tiles, camera: &Camera, end: &Camera, window: &mut Window, cx: &mut Context<Self>) {
-        let (area, origin) = (self.size(), self.bounds.origin);
+        self.draw_tiles(pyramid, camera, self.bounds, window);
+        self.load_view(pyramid, end, cx);
+    }
+
+    /// Those loaded that `camera` shows, seen through `view`.
+    pub(in crate::map::stage) fn draw_tiles(&mut self, pyramid: &Tiles, camera: &Camera, view: Bounds<Pixels>, window: &mut Window) {
+        let (area, origin) = ((view.size.width.into(), view.size.height.into()), view.origin);
         let level = camera.level(self.tile, &(pyramid.min_zoom..=pyramid.max_zoom));
         let rect = |[left, top, right, bottom]: [f64; 4]| {
             let corner = |x: f64, y: f64| origin + point(px(x as f32), px(y as f32));
@@ -40,7 +46,7 @@ impl Stage {
         };
         // One turn for all of them, about the view's middle, in device pixels.
         let angle = camera.angle();
-        let middle = origin + point(px(area.0 as f32 / 2.), px(area.1 as f32 / 2.));
+        let middle = view.center();
         let turn = (angle != 0.).then(|| turned_about(middle, window.scale_factor(), angle as f32));
         for (column, row) in seen(pyramid, camera, level, area) {
             let place = rect(camera.tile(level, column, row, area));
@@ -57,7 +63,6 @@ impl Stage {
                 };
             });
         }
-        self.load_view(pyramid, end, cx);
     }
 
     /// Asks for what `camera` shows: its backdrop first, then its own tiles from the middle out. With every load

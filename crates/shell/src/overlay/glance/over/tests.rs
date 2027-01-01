@@ -11,7 +11,7 @@ use std::{
 use anyhow::{Context as _, ensure};
 use client::{Registry, storage::Paths};
 use gpui_kit::{Empty, WindowOptions, prelude::*};
-use model::{Canvas, Cursor, Failure, Layers, OverlayDll, Process, Rect, Texture};
+use model::{Canvas, Cursor, Failure, Layers, OverlayDll, Process, Rect, Texture, World};
 
 use super::super::*;
 use crate::{
@@ -22,7 +22,7 @@ use crate::{
     hotkeys::Hotkeys,
     input::Input,
     library::Library,
-    overlay::{Dll, over::window_of},
+    overlay::{Dll, camera::GameCamera, over::window_of},
     run::Runs,
     setup::Setup,
     sources::Sources,
@@ -73,13 +73,20 @@ impl Layers for Shown {
     }
     fn interact(&self, _: u32, _: bool) {}
     fn block(&self, _: bool) {}
+    fn hide_button(&self, _: u8) {}
     fn cursor(&self, _: u32, _: Cursor) {}
+    fn world(&self, _: &[String], _: bool) -> Result<World, Failure> {
+        unreachable!("no pins in the world")
+    }
 }
 
 struct NoDll;
 
 impl OverlayDll for NoDll {
     fn enter(&self, _: &Process) -> Result<Canvas, Failure> {
+        unreachable!("no game runs")
+    }
+    fn over(&self, _: &Process, _: &[String], _: bool) -> Result<World, Failure> {
         unreachable!("no game runs")
     }
     fn release(&self) -> Option<String> {
@@ -109,7 +116,7 @@ async fn made(paths: Paths, cx: &mut AsyncApp) -> Result<Made> {
         let library = cx.new(|cx| Library::new(registry.clone(), &paths, settings.clone(), &sources, engines, window, cx));
         let account = cx.new(|cx| Account::new(registry.clone(), &library, &setup, &sources, cx));
         let trainers = cx.new(|cx| Trainers::new(registry.clone(), &paths, library.clone(), &account, &sources, cx));
-        let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), used, None, |_| Ok(false), None, cx));
+        let runs = cx.new(|cx| Runs::new(library.clone(), trainers.clone(), used, None, |_, _| Ok(false), None, cx));
         let maps = cx.new(|cx| Maps::new(registry.clone(), &paths, library.clone(), runs.clone(), trainers.clone(), &sources, cx));
         let input = cx.new(|cx| Input::new(&runs, cx));
         let hotkeys = cx.new(|cx| Hotkeys::new(&paths, &library, trainers.clone(), runs.clone(), input.clone(), window, cx));
@@ -119,7 +126,9 @@ async fn made(paths: Paths, cx: &mut AsyncApp) -> Result<Made> {
         let layer = cx.new(|cx| Layer::new(&hotkeys, &runs, &settings, input, in_game.clone(), window, cx));
         let docks = cx.new(|_| Docks::load(&paths, DOCKS));
         let notes = cx.new(|cx| Notes::new(&layer, &docks, &TOASTS_DOCK, &maps, &runs, &settings, cx));
-        let glance = cx.new(|cx| Glance::new(&layer, in_game.clone(), docks, maps, notes, &settings, cx));
+        let camera = cx.new(|cx| GameCamera::new(&layer, (&runs, &trainers), &notes, &paths, cx));
+        let world = cx.new(|cx| WorldPins::new(&layer, &maps, (&runs, &trainers), &settings, &camera, &notes, cx));
+        let glance = cx.new(|cx| Glance::new(&layer, docks, maps, notes, &world, &settings, cx));
         out.set(Some((layer, in_game, glance)));
         cx.new(|_| Empty)
     })

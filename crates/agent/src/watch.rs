@@ -245,7 +245,7 @@ mod tests {
     use std::{
         env, fs,
         path::PathBuf,
-        process::{Command, Stdio},
+        process::{Child, Command, Stdio},
         sync::mpsc::{self, RecvTimeoutError},
     };
 
@@ -256,23 +256,32 @@ mod tests {
 
     const WITHIN: Duration = Duration::from_secs(5);
 
-    /// An age no ping reaches in the test: the watch must ignore it.
+    /// An age no program reaches in the test: the watch must ignore it.
     fn rule(image: &str) -> Rule {
         let target = Target { image: Some(image.into()), minimum_age: Duration::from_secs(8), pick: Pick::Biggest, arguments: None };
         Rule { target, location: PathBuf::from(r"C:\Windows\System32"), alternates: Vec::new(), except: Vec::new() }
     }
 
-    /// A throwaway `ping`, never a game.
+    /// In a folder of the test's own: a program of another test, run at the same time, must not match.
+    fn start(dir: &Path, name: &str) -> Child {
+        let exe = dir.join(name);
+        fs::copy(env::current_exe().unwrap(), &exe).unwrap();
+        Command::new(exe).args(["--ignored", "--exact", "watch::tests::a_program_with_no_window"]).stdout(Stdio::null()).spawn().unwrap()
+    }
+
     #[test]
     fn a_running_process_is_seen_at_once_and_its_exit_told() {
-        let mut ping = Command::new(r"C:\Windows\System32\PING.EXE").args(["-n", "30", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
-        let target = crate::of(ping.id()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let mut game = start(dir, "game.exe");
+        let target = crate::of(game.id()).unwrap();
         let (tx, rx) = mpsc::channel();
-        let _watch = watch(rule("PING.EXE"), move |process| tx.send(process).is_ok()).unwrap();
-        assert_eq!(rx.recv_timeout(WITHIN).unwrap(), Some(target), "younger than minimum_age, still seen");
-        ping.kill().unwrap();
+        let _watch = watch(Rule { location: dir.to_owned(), ..rule("game.exe") }, move |process| tx.send(process).is_ok()).unwrap();
+        let seen = rx.recv_timeout(WITHIN);
+        game.kill().unwrap();
+        game.wait().unwrap();
+        assert_eq!(seen.unwrap(), Some(target), "younger than minimum_age, still seen");
         assert_eq!(rx.recv_timeout(WITHIN).unwrap(), None);
-        ping.wait().unwrap();
     }
 
     /// Told as in front without being so: nothing takes the user's focus.
@@ -326,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "a program the next test runs"]
+    #[ignore = "the program `start` runs"]
     fn a_program_with_no_window() {
         thread::sleep(WITHIN * 2);
     }
@@ -335,20 +344,11 @@ mod tests {
     fn a_program_with_no_window_is_seen_while_another_of_its_install_runs() {
         let temp = tempfile::tempdir().unwrap();
         let dir = temp.path();
-        let start = |name: &str| {
-            let exe = dir.join(name);
-            fs::copy(env::current_exe().unwrap(), &exe).unwrap();
-            Command::new(exe)
-                .args(["--ignored", "--exact", "watch::tests::a_program_with_no_window"])
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap()
-        };
-        let mut client = start("client.exe");
+        let mut client = start(dir, "client.exe");
         let (tx, rx) = mpsc::channel();
         let watching = watch(Rule { location: dir.to_owned(), ..rule("server.exe") }, move |process| tx.send(process).is_ok()).unwrap();
         let before = rx.recv_timeout(WITHIN);
-        let mut server = start("server.exe");
+        let mut server = start(dir, "server.exe");
         let seen = rx.recv_timeout(WITHIN);
         for program in [&mut client, &mut server] {
             program.kill().unwrap();

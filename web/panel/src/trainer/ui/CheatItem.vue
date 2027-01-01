@@ -35,7 +35,7 @@ const props = defineProps<{
 }>();
 
 // A wide row trails a number and a list too, at a width of their own; a slider keeps the line under the name.
-const WIDTHS: Partial<Record<Control['kind'], string>> = { number: 'w-64 shrink-0', selection: 'w-48 shrink-0', text: 'w-64 shrink-0' };
+const WIDTHS: Partial<Record<Control['kind'], string>> = { number: 'w-56 touch:w-64 shrink-0', selection: 'w-48 shrink-0', text: 'w-64 shrink-0' };
 
 const t = useT();
 const exact = useExact();
@@ -100,9 +100,13 @@ const game = computed(() => (row.value.control.kind === 'number' ? format(report
         <template v-if="refusal !== null" #badge>
             <TwBadge tone="warning" :label="t('panel-cheat-refused')" />
         </template>
+        <template v-if="game !== null || sent !== null" #description>
+            <p class="type-meta flex flex-wrap gap-x-u-2 tabular-nums text-fg-3">
+                <span v-if="game !== null">{{ t('panel-cheat-game', { value: game }) }}</span>
+                <span v-if="sent !== null">{{ t('panel-cheat-sent', { value: sent }) }}</span>
+            </p>
+        </template>
         <template #actions>
-            <span v-if="game !== null" class="type-meta whitespace-nowrap tabular-nums text-fg-3">{{ t('panel-cheat-game', { value: game }) }}</span>
-            <span v-if="sent !== null" class="type-meta whitespace-nowrap tabular-nums text-fg-3">{{ t('panel-cheat-sent', { value: sent }) }}</span>
             <CollectionMarks v-if="collections" :collections />
             <template v-if="wide && row.keys.length">
                 <span class="sr-only">{{ t('panel-cheat-keys', { keys: row.keys.join(', ') }) }}</span>
@@ -115,6 +119,7 @@ const game = computed(() => (row.value.control.kind === 'number' ? format(report
                 square
                 icon="icon-[lucide--pin]"
                 :pressed="row.pinned"
+                :solid="row.pinned"
                 :aria-label="row.pinned ? t('panel-cheat-unpin', { name: row.name }) : t('panel-cheat-pin', { name: row.name })"
                 :disabled="!online"
                 :class="!row.pinned && 'text-fg-4'"

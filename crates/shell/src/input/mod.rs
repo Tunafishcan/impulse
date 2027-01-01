@@ -17,7 +17,7 @@ use foreground::Held;
 use futures::channel::mpsc;
 use gpui_kit::{Context, Entity, Task};
 use keyhook::{Binding, Hook, Step};
-use model::Trigger;
+use model::{Modifiers, Trigger};
 
 use crate::run::{GameEvent, Runs};
 use judge::Judge;
@@ -72,6 +72,9 @@ pub struct Input {
     // The hook thread sends to `typing`; the HUD takes `typed` once.
     typing: mpsc::UnboundedSender<HudKey>,
     typed: Option<mpsc::UnboundedReceiver<HudKey>>,
+    // The same way, for who shows keys.
+    holding: mpsc::UnboundedSender<Modifiers>,
+    held: Option<mpsc::UnboundedReceiver<Modifiers>>,
     hook: Option<Running>,
     starting: Option<Starting>,
 }
@@ -120,6 +123,7 @@ impl Input {
         })
         .detach();
         let (typing, typed) = mpsc::unbounded();
+        let (holding, held) = mpsc::unbounded();
         Self {
             shared: Arc::default(),
             trainers: Vec::new(),
@@ -127,6 +131,8 @@ impl Input {
             capture: None,
             typing,
             typed: Some(typed),
+            holding,
+            held: Some(held),
             hook: None,
             starting: None,
         }
@@ -160,6 +166,11 @@ impl Input {
     /// The keys typed into the HUD inside the game, given once: to the HUD.
     pub fn typed_keys(&mut self) -> Option<mpsc::UnboundedReceiver<HudKey>> {
         self.typed.take()
+    }
+
+    /// The modifiers held, told as they change while the hook runs; given once.
+    pub fn held_modifiers(&mut self) -> Option<mpsc::UnboundedReceiver<Modifiers>> {
+        self.held.take()
     }
 
     /// Every key and button goes to the capture until `end_capture`, and nothing fires. The steps end when the hook
@@ -209,11 +220,14 @@ impl Input {
     /// A hook on its way is dropped as it comes.
     fn stop(&mut self) {
         self.starting = None;
-        self.hook = None;
+        if self.hook.take().is_some() {
+            // Their ups are seen by nobody.
+            let _ = self.holding.unbounded_send(Modifiers::default());
+        }
     }
 
     fn mouse(&self) -> bool {
-        self.capture.is_some() || self.bindings().any(|bound| matches!(bound.trigger, Trigger::Chord(chord) if chord.uses_mouse()))
+        self.capture.is_some() || self.bindings().any(|bound| bound.trigger.uses_mouse())
     }
 
     /// Every owner's bindings and the capture, for the hook thread.
@@ -226,7 +240,7 @@ impl Input {
     fn start(&mut self, config: Config, mouse: bool, cx: &mut Context<Self>) {
         let (configs, received) = sync::channel();
         let _ = configs.send(config);
-        let mut judge = Judge::new(self.shared.clone(), received, self.typing.clone());
+        let mut judge = Judge::new(self.shared.clone(), received, self.typing.clone(), self.holding.clone());
         let task = cx.spawn(async move |input, cx| {
             let hook = unblock(move || Hook::start(mouse, client::wine(), move |stroke| judge.stroke(stroke))).await;
             let _ = input.update(cx, |input, _| input.started(hook, mouse));

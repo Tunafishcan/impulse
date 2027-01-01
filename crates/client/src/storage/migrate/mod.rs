@@ -83,7 +83,13 @@ fn map_state(dir: &Path, source: &SourceId) {
         if !path.is_file() || path.extension().is_none_or(|extension| extension != "json") {
             continue;
         }
-        if let Err(e) = fs::create_dir_all(&v1).and_then(|()| fs::rename(&path, v1.join(entry.file_name()))) {
+        let target = v1.join(entry.file_name());
+        // `rename` replaces a file there, on Windows too: a copy moved before stays, and so does this one.
+        if !matches!(target.try_exists(), Ok(false)) {
+            log::warn!("{} not moved: {} is there", path.display(), target.display());
+            continue;
+        }
+        if let Err(e) = fs::create_dir_all(&v1).and_then(|()| fs::rename(&path, &target)) {
             log::warn!("{} not moved: {e}", path.display());
         }
     }

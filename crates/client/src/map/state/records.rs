@@ -50,10 +50,10 @@ pub(super) fn ids_on(flags: &Flags) -> impl Iterator<Item = &String> {
     flags.iter().filter(|(_, flag)| flag.on).map(|(id, _)| id)
 }
 
-pub(super) use crate::storage::stamp;
+pub(in crate::map) use crate::storage::stamp;
 
 /// A record of a layer: kept by id, stamped, deleted as a tombstone.
-pub(super) trait Record {
+pub(in crate::map) trait Record {
     fn id(&self) -> &str;
     fn updated(&self) -> u64;
     fn deleted(&self) -> bool;
@@ -62,7 +62,7 @@ pub(super) trait Record {
 
 macro_rules! record {
     ($($kind:ty),*) => {$(
-        impl Record for $kind {
+        impl $crate::map::state::Record for $kind {
             fn id(&self) -> &str {
                 &self.id
             }
@@ -80,10 +80,11 @@ macro_rules! record {
 }
 
 record!(OwnCategory, OwnGroup, OwnIcon, UserPin);
+pub(in crate::map) use record;
 
 /// Takes in the records `other` holds, by id: the later stamp wins, a delete at an equal one, then the larger text,
 /// so two copies end alike. Nothing is removed. Whether anything here changed.
-pub(super) fn merge_records<T: Record + Serialize + Clone>(records: &mut Vec<T>, other: &[T]) -> bool {
+pub(in crate::map) fn merge_records<T: Record + Serialize + Clone>(records: &mut Vec<T>, other: &[T]) -> bool {
     let mut at: HashMap<String, usize> = records.iter().enumerate().map(|(at, record)| (record.id().to_owned(), at)).collect();
     let mut changed = false;
     for theirs in other {
@@ -107,7 +108,7 @@ fn wins<T: Record + Serialize>(theirs: &T, ours: &T) -> bool {
     stamped(theirs).cmp(&stamped(ours)).then_with(|| text(theirs).cmp(&text(ours))).is_gt()
 }
 
-pub(super) fn live<T: Record>(records: &[T]) -> impl DoubleEndedIterator<Item = &T> + Clone {
+pub(in crate::map) fn live<T: Record>(records: &[T]) -> impl DoubleEndedIterator<Item = &T> + Clone {
     records.iter().filter(|record| !record.deleted())
 }
 
@@ -116,19 +117,19 @@ fn live_mut<'a, T: Record>(records: &'a mut [T], id: &str) -> Option<&'a mut T> 
 }
 
 /// Changes the live record `id` and stamps it.
-pub(super) fn touch<T: Record>(records: &mut [T], id: &str, change: impl FnOnce(&mut T)) {
+pub(in crate::map) fn touch<T: Record>(records: &mut [T], id: &str, change: impl FnOnce(&mut T)) {
     if let Some(record) = live_mut(records, id) {
         change(record);
         record.mark(stamp(record.updated()), false);
     }
 }
 
-pub(super) fn delete<T: Record>(records: &mut [T], id: &str) {
+pub(in crate::map) fn delete<T: Record>(records: &mut [T], id: &str) {
     if let Some(record) = live_mut(records, id) {
         tombstone(record);
     }
 }
 
-pub(super) fn tombstone<T: Record>(record: &mut T) {
+pub(in crate::map) fn tombstone<T: Record>(record: &mut T) {
     record.mark(stamp(record.updated()), true);
 }

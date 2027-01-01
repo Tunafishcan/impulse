@@ -29,7 +29,7 @@ impl MapIndex {
         let pictures = self.photos(pin).count();
         let (text, position) = match pin {
             PinRef::Map(pin) => (&pin.description, pin.position),
-            PinRef::Mine(pin) => (&pin.description, pin.position),
+            PinRef::Mine(pin) => (&pin.description, pin.position_on(content.map())),
         };
         let position = position.map(|axes| axes.map(|v| v.is_finite().then_some(v)));
         let text = if text.len() <= TEXT_BYTES { text.to_owned() } else { String::new() };

@@ -17,14 +17,14 @@ use client::{
     trainer::{Sheet, SheetId},
 };
 use gpui_kit::{App, Context, Entity, EventEmitter, Task};
-use model::{EngineId, Failure, Process, Ref, Rival, Session};
+use model::{EngineId, Failure, Map, Places, Process, Ref, Rival, Session};
 pub use readout::{ReadLease, ReadingsChanged, Readout};
 use session::{Playing, TrainerSession};
-pub use start::{Blocked, Elevation, HandOver, Hosted, Pending, process_items};
-use start::{Programs, Resume, Seen};
-pub use tracker::{Fix, Lease, Tracked, Tracker};
+pub use start::{Blocked, Elevation, HandOver, Hosted, Intent, Pending, Solo, process_items};
+use start::{Opening, Programs, Resume, Seen};
+pub use tracker::{Fix, Lease, Tracked, Tracker, Turned};
 use view::Clock;
-pub use view::{Ask, AskClosed, busy, ended_callout, run_button, run_note, session_panel};
+pub use view::{Ask, AskClosed, busy, ended_callout, play_note, run_button, run_note, session_panel};
 
 use crate::{
     library::{Library, LibraryEvent},
@@ -65,6 +65,8 @@ pub enum RunEvent {
         on: Option<usize>,
     },
     Seen,
+    /// `MapRun::fitted` came or went.
+    Located,
     Refusals {
         run: RunId,
         rejected: bool,
@@ -77,19 +79,66 @@ impl RunEvent {
     }
 }
 
-/// The capabilities the map follows, independent of the visible trainer.
+/// The live game as its maps follow it.
 #[derive(Clone)]
-pub struct Run {
+pub struct MapRun {
+    /// Where the game's camera is, on maps in its coordinates; the overlay in the game looks for it while this is `wanted`.
+    pub eye: Entity<Tracker>,
+    /// The same camera in the trainer's coordinates, while no trainer tells the place but one has shown how they lie.
+    pub fitted: Option<Entity<Tracker>>,
+    /// The one the map follows, independent of the visible trainer.
+    pub trainer: Option<Attached>,
+}
+
+/// What a live trainer gives the map.
+#[derive(Clone)]
+pub struct Attached {
     pub session: Arc<dyn Session>,
     pub tracker: Option<Entity<Tracker>>,
     pub teleport: bool,
 }
 
-pub struct LiveRun<'a> {
+impl PartialEq for Attached {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.session, &other.session)
+    }
+}
+
+impl PartialEq for MapRun {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.eye, &self.fitted, &self.trainer) == (&other.eye, &other.fitted, &other.trainer)
+    }
+}
+
+impl MapRun {
+    /// Who tells where the player is on `map`.
+    pub fn tracker(&self, map: &Map) -> Option<&Entity<Tracker>> {
+        match map.places {
+            Places::Camera => Some(&self.eye),
+            Places::Trainer => self.location_tracker(),
+        }
+    }
+
+    /// The game's camera, in each of the coordinates it is told in.
+    pub fn eyes(&self) -> impl Iterator<Item = &Entity<Tracker>> {
+        [Some(&self.eye), self.fitted.as_ref()].into_iter().flatten()
+    }
+
+    pub fn trainer_tracker(&self) -> Option<&Entity<Tracker>> {
+        self.trainer.as_ref()?.tracker.as_ref()
+    }
+
+    /// Trainer coordinates, from a trainer or a calibrated camera.
+    pub fn location_tracker(&self) -> Option<&Entity<Tracker>> {
+        self.trainer_tracker().or(self.fitted.as_ref())
+    }
+}
+
+pub struct LiveSlot<'a> {
     pub id: RunId,
     pub sheet: SheetId,
     pub engine: &'a EngineId,
-    pub run: &'a Run,
+    pub trainer: &'a Attached,
 }
 
 pub enum State<'a> {
@@ -131,10 +180,16 @@ impl Slot {
 
 struct Failed {
     game: GameId,
-    // A refresh replaces the sheet, not the trainer whose mods may still be on.
+    // A refresh replaces the sheet, not the trainer whose mods may still be on. `None`: a play with no trainer.
     trainer: Option<Ref>,
     error: Failure,
     may_remain: bool,
+}
+
+impl Failed {
+    fn intent(&self) -> Intent {
+        if self.trainer.is_some() { Intent::Trainer } else { Intent::Alone }
+    }
 }
 
 pub struct Runs {
@@ -142,13 +197,15 @@ pub struct Runs {
     trainers: Entity<Trainers>,
     engines: Arc<Engines>,
     holds: Holds,
+    /// Never beside `playing` or a slot.
+    opening: Option<Opening>,
     playing: Option<Playing>,
     slots: Vec<Slot>,
     failures: Vec<Failed>,
     starts: u64,
     warned: bool,
     resume: Option<Resume>,
-    restart: fn(&GameId) -> anyhow::Result<bool>,
+    restart: fn(&GameId, Intent) -> anyhow::Result<bool>,
     handing_over: bool,
     hosted: Vec<GameId>,
     /// Starts games in this one's place (`Elevation::hand_over`).
@@ -165,8 +222,8 @@ impl Runs {
         library: Entity<Library>,
         trainers: Entity<Trainers>,
         engines: Arc<Engines>,
-        resume: Option<Pending>,
-        restart: fn(&GameId) -> anyhow::Result<bool>,
+        resume: Option<(Pending, Intent)>,
+        restart: fn(&GameId, Intent) -> anyhow::Result<bool>,
         outside: Option<HandOver>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -198,6 +255,7 @@ impl Runs {
             trainers,
             engines,
             holds,
+            opening: None,
             playing: None,
             slots: Vec::new(),
             failures: Vec::new(),
@@ -211,8 +269,8 @@ impl Runs {
             seen: None,
             programs: Programs::default(),
         };
-        if let Some(game) = resume {
-            runs.resume(game, cx);
+        if let Some((pending, intent)) = resume {
+            runs.resume(pending, intent, cx);
         }
         runs
     }
@@ -221,8 +279,10 @@ impl Runs {
         self.playing.as_ref().map(|game| &game.id)
     }
 
-    pub fn live_slots(&self) -> impl Iterator<Item = LiveRun<'_>> {
-        self.slots.iter().filter_map(|slot| Some(LiveRun { id: slot.id, sheet: slot.sheet, engine: &slot.engine, run: &slot.live()?.run }))
+    pub fn live_slots(&self) -> impl Iterator<Item = LiveSlot<'_>> {
+        self.slots
+            .iter()
+            .filter_map(|slot| Some(LiveSlot { id: slot.id, sheet: slot.sheet, engine: &slot.engine, trainer: &slot.live()?.attached }))
     }
 
     pub fn live_sheets<'a>(&self, cx: &'a App) -> impl Iterator<Item = (RunId, &'a Sheet)> {
@@ -234,9 +294,10 @@ impl Runs {
         self.live_game() == Some(game) && self.live_slots().any(|slot| slot.engine == engine)
     }
 
-    pub fn live_run(&self) -> Option<(&GameId, &Run)> {
+    pub fn live_run(&self) -> Option<(&GameId, MapRun)> {
         let game = self.playing.as_ref()?;
-        Some((&game.id, &self.trainer(game.map)?.run))
+        let trainer = game.map.and_then(|id| self.trainer(id)).map(|trainer| trainer.attached.clone());
+        Some((&game.id, MapRun { eye: game.eye.clone(), fitted: game.fitted.clone(), trainer }))
     }
 
     fn slot(&self, id: RunId) -> Option<&Slot> {
@@ -285,7 +346,7 @@ impl Runs {
     }
 
     pub fn is_active(&self) -> bool {
-        self.handing_over || !self.slots.is_empty()
+        self.handing_over || self.opening.is_some() || self.playing.is_some() || !self.slots.is_empty()
     }
 
     pub fn is_stopping(&self) -> bool {
@@ -293,11 +354,13 @@ impl Runs {
     }
 
     pub fn waiting(&self) -> Option<&GameId> {
-        self.slots.iter().find(|slot| matches!(slot.play, Play::Busy { .. })).map(|slot| &slot.game)
+        let busy = self.slots.iter().find(|slot| matches!(slot.play, Play::Busy { .. })).map(|slot| &slot.game);
+        busy.or_else(|| self.opening.as_ref().map(|opening| &opening.game))
     }
 
     pub fn game(&self) -> Option<&GameId> {
-        self.slots.first().map(|slot| &slot.game)
+        let opening = self.opening.as_ref().map(|opening| &opening.game);
+        self.slots.first().map(|slot| &slot.game).or(opening).or(self.live_game())
     }
 
     pub fn holds(&self, game: &GameId) -> bool {
@@ -309,7 +372,7 @@ impl Runs {
     }
 
     pub fn needs_warning(&self) -> bool {
-        self.playing.is_some() && !self.warned
+        self.playing.is_some() && !self.slots.is_empty() && !self.warned
     }
 
     pub fn acknowledge(&mut self) {
@@ -318,7 +381,7 @@ impl Runs {
 
     fn failure(&self, game: &GameId, cx: &App) -> Option<&Failed> {
         let trainer = self.library.read(cx).game(game)?.stamp.trainer.as_ref();
-        self.failures.iter().find(|failed| failed.game == *game && failed.trainer.as_ref() == trainer)
+        self.failures.iter().find(|failed| failed.game == *game && (failed.trainer.is_none() || failed.trainer.as_ref() == trainer))
     }
 
     pub fn ended_by_itself(&self, game: &GameId, cx: &App) -> Option<&Failure> {

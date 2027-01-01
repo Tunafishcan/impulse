@@ -3,20 +3,26 @@
 
 mod board;
 mod card;
+#[cfg(test)]
+pub(crate) mod fixture;
 mod groups;
 mod keys;
+mod layout;
 mod live;
 mod maps;
-mod markers;
+pub(crate) mod markers;
 mod minimap;
 mod more;
+mod own;
 mod packs;
 mod panel;
 mod pictures;
+mod pins;
 mod player;
 mod screen;
 mod sidebar;
 mod stage;
+mod tie;
 mod titles;
 mod toolbar;
 mod views;
@@ -24,14 +30,14 @@ mod words;
 
 use std::rc::Rc;
 
-use client::{map::state::Imported, media::Media, storage::Paths};
+use client::{
+    map::{screen::Side, state::Imported},
+    media::Media,
+    storage::Paths,
+};
 use gpui_kit::{
-    AnyView, App, Bounds, Context, Entity, EventEmitter, FocusHandle, IntoElement, Pixels, Render, StyleRefinement, Window,
-    WindowVisibility,
-    component::{h_flex, v_flex},
-    div,
-    prelude::*,
-    px,
+    AnyView, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable, IntoElement, Pixels, Render, Window, WindowVisibility,
+    component::v_flex, prelude::*,
 };
 use i18n::Arg;
 use model::Ref;
@@ -53,22 +59,27 @@ use board::{Board, BoardEvent};
 pub use board::{MapChange, Spot};
 use card::Card;
 pub use keys::bind_keys;
-use keys::{CONTEXT, CloseMap, FindPlace, NextMedia, PreviousMedia, ToggleSidebar};
-pub use live::{Face, LiveMap, Nearby, Picture, Tracking, Walked};
-pub use maps::{Maps, MapsEvent, Went};
+use keys::{CONTEXT, CloseMap, FindPlace, NextMedia, PreviousMedia, TogglePins, ToggleSidebar};
+pub use live::{Face, Ground, LiveMap, Nearby, Picture, Standing, Tracking, Walked};
+pub use maps::{FAR, Maps, MapsEvent, TieStep, Went};
 pub use minimap::Minimap;
 use more::More;
 use packs::CompareBar;
-pub use panel::{map_panel, paneled};
+pub use panel::{map_panel, unmapped};
 pub use pictures::{KeptPictures, faint, fill, picture};
+use pins::Pins;
+pub use pins::{PinControls, PinSlots, Works};
 use screen::MapScreen;
 use sidebar::Sidebar;
 use stage::Stage;
+use tie::Tie;
+pub use tie::walked;
 pub use titles::TitlePicker;
 use views::Reminder;
 pub use words::reading;
 use words::{axis, decimal, group, kind, named_regions, plain, position_text, whole};
 
+pub(crate) const PINS_WIDTH: f32 = 372.;
 const CARD_WIDTH: f32 = 340.;
 // Between the map's edges and what floats over it.
 const MARGIN: f32 = 12.;
@@ -99,9 +110,15 @@ pub struct MapView {
     card: Entity<Card>,
     reminder: Entity<Reminder>,
     compare: Entity<CompareBar>,
+    tie: Entity<Tie>,
     more: Entity<More>,
     linker: Entity<TitlePicker>,
-    sidebar_open: bool,
+    side: Side,
+    side_over: bool,
+    reveal_card: bool,
+    pins: Entity<Pins>,
+    // The map of the user's own whose name is open under its tab.
+    edited: Option<Ref>,
     // What was pressed to open it.
     from: Option<Bounds<Pixels>>,
     // In a dock, whose frame closes it.
@@ -114,12 +131,12 @@ pub struct MapView {
 }
 
 impl MapView {
-    /// `pin_caps`: PIN HERE's and WITH A SHOT's hotkey caps, for `⋯`; `beside`: what stands by the stage's readout.
+    /// `beside`: what stands by the stage's readout.
     pub fn new(
         maps: Entity<Maps>,
         library: &Entity<Library>,
         paths: &Paths,
-        pin_caps: [AnyView; 2],
+        pins: PinControls<'_>,
         beside: AnyView,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -136,9 +153,12 @@ impl MapView {
         cx.subscribe_in(&board, window, Self::board_event).detach();
         cx.observe_window_visibility(window, Self::visibility_changed).detach();
         let focus = cx.focus_handle();
-        let more = cx.new(|cx| More::new(maps.clone(), pin_caps, focus.clone(), window, cx));
+        let PinControls { caps, settings, trainers, hotkeys } = pins;
+        let pins = cx.new(|cx| Pins::new(&board, settings, trainers, hotkeys, window, cx));
+        let tie = cx.new(|cx| Tie::new(maps.clone(), focus.clone(), cx));
+        let more = cx.new(|cx| More::new(maps.clone(), tie.clone(), caps, focus.clone(), window, cx));
         cx.subscribe(&more, |_, _, event: &MapEvent, cx| cx.emit(event.clone())).detach();
-        let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more.clone(), beside, cx));
+        let stage = cx.new(|cx| Stage::new(board.clone(), Media::Tiles.dir(paths), more.clone(), tie.clone(), beside, cx));
         cx.subscribe(&stage, |_, _, event: &MapEvent, cx| cx.emit(event.clone())).detach();
         let download = cx.new(|cx| stage::DownloadView::new(stage.clone(), cx));
         let sidebar = cx.new(|cx| Sidebar::new(maps.clone(), window, cx));
@@ -168,9 +188,14 @@ impl MapView {
             card,
             reminder,
             compare,
+            tie,
             more,
             linker,
-            sidebar_open: !MapScreen::get(cx).sidebar_hidden,
+            side: MapScreen::get(cx).side(),
+            side_over: false,
+            reveal_card: false,
+            pins,
+            edited: None,
             from: None,
             docked: false,
             visible: true,
@@ -197,6 +222,11 @@ impl MapView {
     /// Says what the map did where no view shows it.
     fn board_event(&mut self, _: &Entity<Board>, event: &BoardEvent, window: &mut Window, cx: &mut Context<Self>) {
         let note = match event {
+            BoardEvent::Bring { .. } if self.side != Side::Hidden => {
+                // SHOW ON MAP can select before the dock has its first width.
+                self.reveal_card = !self.pins.read(cx).capturing(cx);
+                return;
+            }
             BoardEvent::Teleported { to, .. } => {
                 toast(t(cx, key::MAP_TELEPORTED)).icon(Icon::Navigation.path()).description(position_text(*to, whole, cx))
             }
@@ -229,15 +259,27 @@ impl MapView {
                 };
                 say(note, window, cx);
             }
-            MapsEvent::PinWithShot | MapsEvent::Teleported { .. } | MapsEvent::Found(_) | MapsEvent::Pinned { .. } | MapsEvent::Edited => {}
+            MapsEvent::PinWithShot
+            | MapsEvent::ShowOnMap(_)
+            | MapsEvent::Teleported { .. }
+            | MapsEvent::Found(_)
+            | MapsEvent::Pinned { .. }
+            | MapsEvent::Unplaced
+            | MapsEvent::Tied
+            | MapsEvent::TieStep
+            | MapsEvent::Edited => {}
         }
     }
 
     /// Where the map's tour starts: the stage's menu closed, the sidebar shown.
     pub fn make_room(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
-        self.sidebar_open = true;
-        cx.notify();
+        self.show_side(Side::Places, window, cx);
+    }
+
+    /// The pins' panel in the sidebar's place, not kept as the user's choice.
+    pub fn show_pins(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_side(Side::Pins, window, cx);
     }
 
     /// `MapEvent::Up` once per map up in the modal.
@@ -287,13 +329,23 @@ impl MapView {
         self.download.update(cx, |download, cx| download.open(region, limit, cx));
     }
 
+    pub fn take_focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side_over {
+            self.focus.focus(window, cx);
+        } else {
+            self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
+        }
+    }
+
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A search or a tour opens it for one visit only.
         if !self.maps.read(cx).is_open(cx) {
-            self.sidebar_open = !MapScreen::get(cx).sidebar_hidden;
+            self.side_over = false;
+            self.reveal_card = false;
+            self.show_side(MapScreen::get(cx).side(), window, cx);
         }
         self.from = window.clicked_on();
-        self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
+        self.take_focus(window, cx);
         self.maps.update(cx, |maps, cx| maps.open(cx));
         self.tell_up(cx);
     }
@@ -315,10 +367,11 @@ impl MapView {
         if !self.maps.read(cx).is_open(cx) {
             return;
         }
-        self.up = None;
+        (self.up, self.edited) = (None, None);
         // First: what the card's fields hold goes to the map while it still shows.
         self.card.update(cx, |card, cx| card.close(window, cx));
         self.stage.update(cx, |stage, cx| stage.close(cx));
+        self.tie.update(cx, |tie, cx| tie.done(cx));
         self.maps.update(cx, |maps, cx| maps.close(cx));
         self.download.update(cx, |download, cx| download.clear(cx));
         self.sidebar.update(cx, |sidebar, cx| sidebar.close_popover(window, cx));
@@ -335,65 +388,94 @@ impl MapView {
         self.card.update(cx, |card, cx| card.release(window, cx));
         self.stage.update(cx, |stage, _| stage.hide(window));
         self.sidebar.update(cx, |sidebar, cx| sidebar.hide(window, cx));
+        self.pins.update(cx, |pins, _| pins.hide(window));
+    }
+
+    /// The pins' settings are open.
+    pub fn shows_pins(&self) -> bool {
+        self.side == Side::Pins
+    }
+
+    /// They alone, for the overlay to show beside the game.
+    /// `sign`: the camera's state as an icon, beside the readout.
+    pub fn set_slots(&mut self, slots: PinSlots, sign: AnyView, cx: &mut Context<Self>) {
+        self.stage.update(cx, |stage, cx| stage.set_sign(sign, cx));
+        self.pins.update(cx, |pins, cx| pins.set_slots(slots, cx));
+    }
+
+    pub fn pins(&self) -> &Entity<Pins> {
+        &self.pins
     }
 
     /// Escape: the innermost open thing closes first, then COMPARE ON MAP, the map last.
     fn back(&mut self, _: &CloseMap, window: &mut Window, cx: &mut Context<Self>) {
-        let closed =
-            self.card.update(cx, |card, cx| card.close_top(window, cx)) || self.stage.update(cx, |stage, cx| stage.close_top(window, cx));
-        if closed {
+        if !self.side_over {
+            if self.card.update(cx, |card, cx| card.close_top(window, cx)) || self.stage.update(cx, |stage, cx| stage.close_top(window, cx))
+            {
+                return;
+            }
+            // A card's field may have held the focus: the next Escape must still reach the map.
+            if self.board.update(cx, |board, cx| board.deselect(cx)) {
+                self.take_focus(window, cx);
+                return;
+            }
+        }
+        if self.side == Side::Places && self.sidebar.update(cx, |sidebar, cx| sidebar.back(window, cx)) {
             return;
         }
-        // A card's field may have held the focus: the next Escape must still reach the map.
-        if self.board.update(cx, |board, cx| board.deselect(cx)) {
-            self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
-        } else if !self.sidebar.update(cx, |sidebar, cx| sidebar.back(window, cx)) {
-            if self.board.read(cx).compare().is_some() {
-                self.board.update(cx, |board, cx| board.set_compare(None, cx));
-            } else {
-                cx.emit(MapEvent::Close);
-            }
+        if self.side_over {
+            self.show_side(Side::Hidden, window, cx);
+        } else if self.side == Side::Pins {
+            self.toggle_side(Side::Pins, window, cx);
+        } else if self.board.read(cx).compare().is_some() {
+            self.board.update(cx, |board, cx| board.set_compare(None, cx));
+        } else {
+            cx.emit(MapEvent::Close);
         }
     }
 
-    fn toggle_sidebar(&mut self, _: &ToggleSidebar, window: &mut Window, cx: &mut Context<Self>) {
-        self.sidebar_open ^= true;
-        let hidden = !self.sidebar_open;
-        MapScreen::edit(|screen| screen.sidebar_hidden = hidden, cx);
-        // A focused search leaving the tree would take the map's keys with it.
-        if !self.sidebar_open && self.sidebar.read(cx).has_focus(window, cx) {
-            self.stage.update(cx, |stage, cx| stage.take_focus(window, cx));
+    fn toggle_side(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
+        let next = if self.side == side { Side::Hidden } else { side };
+        MapScreen::edit(|screen| screen.set_side(next), cx);
+        self.show_side(next, window, cx);
+    }
+
+    fn show_side(&mut self, side: Side, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side == side {
+            return;
         }
-        if !self.sidebar_open {
-            self.sidebar.update(cx, |sidebar, cx| sidebar.hide(window, cx));
+        let over = std::mem::take(&mut self.side_over);
+        self.reveal_card = false;
+        // An unmounted field would take the map's keys with it.
+        match self.side {
+            Side::Places => {
+                let focused = over || self.sidebar.read(cx).has_focus(window, cx);
+                self.sidebar.update(cx, |sidebar, cx| sidebar.hide(window, cx));
+                if focused {
+                    self.take_focus(window, cx);
+                }
+            }
+            Side::Pins => {
+                self.take_focus(window, cx);
+                self.pins.update(cx, |pins, _| pins.hide(window));
+            }
+            Side::Hidden => {}
         }
+        if side == Side::Pins {
+            self.pins.focus_handle(cx).focus(window, cx);
+        }
+        self.side = side;
         cx.notify();
     }
 
     fn find_place(&mut self, _: &FindPlace, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.sidebar_open {
-            self.sidebar_open = true;
-            cx.notify();
-        }
+        self.show_side(Side::Places, window, cx);
         self.sidebar.update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
     }
 }
 
 impl Render for MapView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let sidebar =
-            self.sidebar_open.then(|| self.sidebar.clone().cached(StyleRefinement::default().w(px(sidebar::WIDTH)).h_full().flex_none()));
-        let inset = StyleRefinement::default().absolute().top(px(MARGIN)).bottom(px(MARGIN)).left_0().right(px(MARGIN));
-        let map = div()
-            .relative()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .child(self.stage.clone().cached(StyleRefinement::default().size_full()))
-            .child(self.download.clone().cached(inset))
-            .child(self.reminder.clone().cached(StyleRefinement::default().absolute().top(px(MARGIN)).left(px(MARGIN))))
-            .child(self.compare.clone().cached(StyleRefinement::default().absolute().top(px(MARGIN)).left_0().right_0()))
-            .child(self.card.clone().cached(StyleRefinement::default().absolute().top_0().left_0().size_full()));
         // No fill: the modal's or the dock's pop is the surface.
         v_flex()
             .size_full()
@@ -401,10 +483,11 @@ impl Render for MapView {
             .key_context(CONTEXT)
             .on_action(cx.listener(Self::back))
             .on_action(cx.listener(Self::find_place))
-            .on_action(cx.listener(Self::toggle_sidebar))
+            .on_action(cx.listener(|view, _: &ToggleSidebar, window, cx| view.toggle_side(Side::Places, window, cx)))
+            .on_action(cx.listener(|view, _: &TogglePins, window, cx| view.toggle_side(Side::Pins, window, cx)))
             .on_action(cx.listener(|view, _: &PreviousMedia, _, cx| view.card.update(cx, |card, cx| card.turn(false, cx))))
             .on_action(cx.listener(|view, _: &NextMedia, _, cx| view.card.update(cx, |card, cx| card.turn(true, cx))))
             .child(self.toolbar(cx))
-            .child(h_flex().flex_1().min_h_0().items_start().children(sidebar).child(map))
+            .child(self.body(cx))
     }
 }

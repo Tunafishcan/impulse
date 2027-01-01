@@ -29,7 +29,6 @@ enum class Screen(
         Action.Scan,
         address = true,
     ),
-    CameraOff(R.drawable.icon_camera_off, R.string.android_camera_off_title, R.string.android_camera_off_body, Action.Settings, Action.Scan),
     NetworkOff(R.drawable.icon_wifi_off, R.string.android_network_off_title, R.string.android_network_off_body, Action.Settings, Action.Retry),
     OldWebView(R.drawable.icon_refresh, R.string.android_webview_old_title, R.string.android_webview_old_body, Action.Update),
 }

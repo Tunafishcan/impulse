@@ -2,7 +2,7 @@
 
 use std::{path::Path, rc::Rc};
 
-use client::library::{Game, GameId, Support};
+use client::library::{Game, GameId};
 use gpui_kit::{App, Entity, SharedString};
 use i18n::Key;
 use tweak_ui::widgets::Item;
@@ -88,8 +88,8 @@ impl GameCommands {
         })
     }
 
-    /// LAUNCH + ATTACH (the game opens: only the open game's trainer loads), the game alone, the star, its folder, hiding
-    /// it. A starred game not installed has the star only.
+    /// LAUNCH + ATTACH (the game opens: only the open game's trainer loads), PLAY with no trainer, the star, its folder,
+    /// hiding it. A starred game not installed has the star only.
     fn of(&self, id: &GameId, cx: &App) -> Vec<GameCommand> {
         let command = |key, icon: &'static str, enabled, run| GameCommand { key, icon, enabled, apart: false, run };
         let profile = self.trainers.read(cx).game_profile(id);
@@ -97,13 +97,12 @@ impl GameCommands {
         let star = GameCommand { apart: true, ..command(caption, icon.path(), true, self.toggle_star(id)) };
         let Some(game) = self.library.read(cx).game(id) else { return vec![star] };
         let runs = self.runs.read(cx);
-        // The trainer the game would load: an engine's tab chosen with none has nothing to attach.
-        let trained = game.offer().is_some() && game.support != Support::NoTrainer;
         let folder = game.location();
+        let play = if game.trained() { key::RUN_PLAY_ALONE } else { key::RUN_PLAY };
         let (hide, eye) = hide_face(profile.hidden);
         vec![
-            command(key::RUN_LAUNCH, Icon::Play.path(), runs.launchable(game) && trained, self.launch(game)),
-            command(key::LIBRARY_START_ALONE, Icon::PlayOutline.path(), runs.starts(game), self.start_alone(id)),
+            command(key::RUN_LAUNCH, Icon::Play.path(), runs.launchable(game) && game.trained(), self.launch(game)),
+            command(play, Icon::PlayOutline.path(), runs.plays_alone(game), self.play_alone(id)),
             star,
             command(key::PAGE_FOLDER, Icon::Folder.path(), folder.is_some(), reveal(folder)),
             command(hide, eye, true, self.toggle_hidden(id)),
@@ -121,9 +120,9 @@ impl GameCommands {
         })
     }
 
-    fn start_alone(&self, id: &GameId) -> Run {
-        let (runs, id) = (self.runs.clone(), id.clone());
-        Rc::new(move |_, cx| runs.update(cx, |runs, cx| runs.start_alone(id.clone(), cx)))
+    fn play_alone(&self, id: &GameId) -> Run {
+        let (ask, id) = (self.ask.clone(), id.clone());
+        Rc::new(move |window, cx| ask.update(cx, |ask, cx| ask.play_alone(&id, window, cx)))
     }
 
     fn toggle_star(&self, id: &GameId) -> Run {

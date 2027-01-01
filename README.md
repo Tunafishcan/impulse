@@ -15,14 +15,14 @@
 </p>
 
 <p align="center">
-  <img src=".github/media/cover.webp" alt="Impulse showing Death Stranding 2 in the default theme and Crimson Desert in Glass RED, with the remote panel on a phone and two overlay notifications">
-</p>
-
-<p align="center">
   <strong><a href="https://github.com/tweak-for-me/impulse/releases/latest/download/Impulse.zip">Download for Windows</a></strong> (10/11, x64) ·
   <a href="https://github.com/tweak-for-me/impulse/wiki/Linux">Linux&nbsp;(Proton, experimental)</a> ·
-  <a href="https://github.com/tweak-for-me/impulse/releases?q=android-v&amp;expanded=true">Android remote</a>
+  <a href="https://github.com/tweak-for-me/impulse/releases?q=%22Impulse+for+Android%22&amp;expanded=true">Android remote</a>
 </p>
+
+<a href="https://github.com/tweak-for-me/impulse#top"><img src=".github/media/star.svg" alt="Star to stay up to date" width="100%"></a>
+
+https://github.com/user-attachments/assets/b92fbf0f-b4a9-4b24-9046-7f349f91a6a2
 
 ## Highlights
 
@@ -31,18 +31,55 @@
 - Group mods into [collections](https://github.com/tweak-for-me/impulse/wiki/Hotkeys-and-collections) and restore saved mods the next time you play.
 - Set a value with a hotkey or keep a mod on only while you hold a key.
 - Adjust mods and keep the minimap in view with the [overlay](https://github.com/tweak-for-me/impulse/wiki/Overlay).
-- Track collectibles, follow your position and teleport on [supported maps](https://github.com/tweak-for-me/impulse/wiki/Maps).
 - Control mods and browse the map from your [phone](https://github.com/tweak-for-me/impulse/wiki/Remote-panel) without leaving the game.
 - Pick a [theme](https://github.com/tweak-for-me/impulse/wiki/Appearance) or make your own with custom colors, fonts and backgrounds.
 - A fast, minimal native app that uses about 50-60 MB of RAM at idle on Windows.
+
+## Maps and pins
+
+Open an [interactive map](https://github.com/tweak-for-me/impulse/wiki/Maps) on your PC or phone, or keep it in the overlay while you play. Supported maps follow you, and places can mark themselves as found when you reach them. If the trainer allows it, you can teleport to a pin.
+
+The same pins can [stand in the game](https://github.com/tweak-for-me/impulse/wiki/Pins-in-the-game). Look at a spot, press a key to leave a pin there and watch the distance count down as you walk back to it.
+
+https://github.com/user-attachments/assets/b27e035f-7232-4382-b835-3200429cad7e
+
+If a map can't follow you, [show it two places](https://github.com/tweak-for-me/impulse/wiki/Pins-in-the-game#which-way-fits-my-game) you've stood at. If a game has no map at all, start with an empty one and add your own pins. Neither needs a trainer.
+
+## Languages
+
+<details>
+<summary>Translation progress</summary>
+
+<!-- languages -->
+
+| | App | Wiki |
+|---|---:|---:|
+| 简体中文 | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-zh-CN) |
+| 繁體中文 | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-zh-TW) |
+| 日本語 | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-ja) |
+| 한국어 | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-ko) |
+| Français | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-fr) |
+| Deutsch | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-de) |
+| Español | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-es) |
+| Italiano | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-it) |
+| Português (Brasil) | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-pt-BR) |
+| Polski | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-pl) |
+| Türkçe | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-tr) |
+| Русский | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-ru) |
+| Українська | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-uk) |
+| ไทย | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-th) |
+| हिन्दी | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-hi) |
+| Bahasa Indonesia | 100% | [100%](https://github.com/tweak-for-me/impulse/wiki/Home-id) |
+
+<!-- /languages -->
+
+</details>
 
 ## Links
 
 [First launch](https://github.com/tweak-for-me/impulse/wiki/First-launch) · [Wiki](https://github.com/tweak-for-me/impulse/wiki) · [FAQ](https://github.com/tweak-for-me/impulse/wiki/FAQ) · [Discord](https://discord.gg/kVZX6EBWwx) · [Report a bug](https://github.com/tweak-for-me/impulse/issues/new?template=bug_report.yml) · [Releases](https://github.com/tweak-for-me/impulse/releases) · [Build from source](https://github.com/tweak-for-me/impulse/wiki/Build-from-source) · [GPLv3](LICENSE)
 
 ## Support
-
-<a href="https://github.com/tweak-for-me/impulse#top"><img src=".github/media/star.svg" alt="Star Impulse on GitHub" width="100%"></a>
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-sponsor-ea4aaa?style=flat-square&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/k1tbyte)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-donate-ffdd00?style=flat-square&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/kitbyte)

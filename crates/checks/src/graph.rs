@@ -15,7 +15,7 @@ use crate::{root, verdict};
 const GRAPH: &[(&str, &[&str])] = &[
     ("agent", &["model", "pe"]),
     ("capture", &[]),
-    ("checks", &["i18n", "logo"]),
+    ("checks", &["i18n", "logo", "wiki"]),
     ("client", &["agent", "disk", "fetch", "launchers", "model", "pe"]),
     ("disk", &[]),
     ("drive", &["disk", "fetch", "model"]),
@@ -56,6 +56,7 @@ const GRAPH: &[(&str, &[&str])] = &[
             "tray",
             "updater",
             "video",
+            "wiki",
         ],
     ),
     ("sound", &[]),
@@ -64,6 +65,7 @@ const GRAPH: &[(&str, &[&str])] = &[
     ("updater", &["disk", "fetch"]),
     ("video", &[]),
     ("wand", &["agent", "disk", "fetch", "model"]),
+    ("wiki", &["i18n"]),
 ];
 
 /// The packages that may use GPUI: the UI and the app that opens its window.

@@ -134,7 +134,7 @@ fn the_scan_makes_the_square_of_each_install_it_lists_a_tool_a_record_names_incl
 #[ignore]
 fn installed_previews_without_a_catalog() {
     let paths = temp_paths();
-    let (library, _) = scan(&Arc::default(), &Picked::load(&paths).snapshot(), &paths);
+    let (library, _) = scan(&Arc::default(), &Picked::load(&paths).snapshot(), &paths, false).unwrap();
     let games = library.games();
     let local = games.iter().filter(|game| matches!(&game.thumbnail, Some(Image::File(file)) if file.is_file())).count();
     let available = games.iter().filter(|game| game.thumbnail.is_some()).count();

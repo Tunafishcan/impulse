@@ -57,10 +57,14 @@ fn run_status(library: &Library, runs: &Runs, cx: &App) -> Vec<Div> {
         .gap(tk.u(2.))
         .child(div().size(px(7.)).flex_none().bg(tk.color.accent.base))
         .child(text(Text::Meta, t(cx, key::PAGE_LIVE), cx).text_color(tk.color.accent.ink));
+    let name = text(Text::Meta, game.name.clone(), cx);
+    if runs.solo(&game.id).is_some() {
+        return vec![live, name];
+    }
     let sheets = runs.live_sheets(cx).map(|(_, sheet)| sheet);
     let (active, total) = sheets.fold((0, 0), |(active, total), sheet| (active + sheet.active(), total + sheet.cheats().len()));
     let counts = [("active", Arg::Num(active as f64)), ("total", Arg::Num(total as f64))];
-    vec![live, text(Text::Meta, game.name.clone(), cx), text(Text::Meta, tf(cx, key::PAGE_ACTIVE, &counts), cx)]
+    vec![live, name, text(Text::Meta, tf(cx, key::PAGE_ACTIVE, &counts), cx)]
 }
 
 /// Opens and closes the log, with its errors and warnings.

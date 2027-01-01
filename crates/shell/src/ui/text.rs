@@ -186,6 +186,13 @@ pub fn number(value: f64) -> String {
     }
 }
 
+/// What follows a number of metres, with its space.
+pub fn metre(cx: &App) -> String {
+    const NUMBER: &str = "\0";
+    let worded = tf(cx, key::OVERLAY_NEARBY_METRES, &[("n", Arg::Str(NUMBER))]);
+    worded.split_once(NUMBER).map_or_else(String::new, |(_, unit)| unit.replace(' ', "\u{a0}"))
+}
+
 /// A number as Rust prints it (`,` between thousands, `.` before decimals) with the language's marks.
 pub fn digits(cx: &App, printed: &str) -> String {
     cx.global::<Texts>().digits(printed)

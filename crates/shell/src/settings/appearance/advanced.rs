@@ -15,30 +15,61 @@ use crate::{
     ui::{input::field, key, text::t},
 };
 
-const LOOK_VEIL: Setting = Setting::new(key::LOOK_VEIL, key::LOOK_VEIL_HINT);
-const LOOK_FROST: Setting = Setting::new(key::LOOK_FROST, key::LOOK_FROST_HINT);
-const LOOK_POP_VEIL: Setting = Setting::new(key::LOOK_POP_VEIL, key::LOOK_POP_VEIL_HINT);
-const LOOK_POP_FROST: Setting = Setting::new(key::LOOK_POP_FROST, key::LOOK_POP_FROST_HINT);
-const LOOK_LENS: Setting = Setting::new(key::LOOK_LENS, key::LOOK_LENS_HINT);
-const LOOK_LIGHTNESS: Setting = Setting::new(key::LOOK_LIGHTNESS, key::LOOK_LIGHTNESS_HINT);
-const LOOK_CHROMA: Setting = Setting::new(key::LOOK_CHROMA, key::LOOK_CHROMA_HINT);
-const LOOK_HUE: Setting = Setting::new(key::LOOK_HUE, key::LOOK_HUE_HINT);
-pub(super) const LOOK_CONTRAST: Setting = tuned(key::LOOK_CONTRAST, key::LOOK_CONTRAST_HINT);
-pub(super) const LOOK_GROUND: Setting = tuned(key::LOOK_GROUND, key::LOOK_GROUND_HINT);
-pub(super) const LOOK_LIFT: Setting = tuned(key::LOOK_LIFT, key::LOOK_LIFT_HINT);
-pub(super) const LOOK_POP_LIFT: Setting = tuned(key::LOOK_POP_LIFT, key::LOOK_POP_LIFT_HINT);
-pub(super) const LOOK_TINT: Setting = tuned(key::LOOK_TINT, key::LOOK_TINT_HINT);
-pub(super) const LOOK_COLORS: Setting = tuned(key::LOOK_COLORS, key::LOOK_COLORS_HINT);
+const LOOK_VEIL: Setting = detail(key::LOOK_VEIL, key::LOOK_VEIL_HINT);
+const LOOK_FROST: Setting = detail(key::LOOK_FROST, key::LOOK_FROST_HINT);
+const LOOK_POP_VEIL: Setting = detail(key::LOOK_POP_VEIL, key::LOOK_POP_VEIL_HINT);
+const LOOK_POP_FROST: Setting = detail(key::LOOK_POP_FROST, key::LOOK_POP_FROST_HINT);
+const LOOK_LENS: Setting = detail(key::LOOK_LENS, key::LOOK_LENS_HINT);
+const LOOK_LIGHTNESS: Setting = tuned(key::LOOK_LIGHTNESS, key::LOOK_LIGHTNESS_HINT);
+const LOOK_CHROMA: Setting = tuned(key::LOOK_CHROMA, key::LOOK_CHROMA_HINT);
+const LOOK_HUE: Setting = tuned(key::LOOK_HUE, key::LOOK_HUE_HINT);
+const LOOK_CONTRAST: Setting = tuned(key::LOOK_CONTRAST, key::LOOK_CONTRAST_HINT);
+const LOOK_GROUND: Setting = tuned(key::LOOK_GROUND, key::LOOK_GROUND_HINT);
+const LOOK_LIFT: Setting = tuned(key::LOOK_LIFT, key::LOOK_LIFT_HINT);
+const LOOK_POP_LIFT: Setting = tuned(key::LOOK_POP_LIFT, key::LOOK_POP_LIFT_HINT);
+const LOOK_TINT: Setting = tuned(key::LOOK_TINT, key::LOOK_TINT_HINT);
+const LOOK_COLORS: Setting = tuned(key::LOOK_COLORS, key::LOOK_COLORS_HINT);
 pub(super) const LOOK_NOSE: Setting = Setting::new(key::LOOK_NOSE, key::LOOK_NOSE_HINT).folded(Fold::Advanced);
 pub(super) const LOOK_FILE: Setting = Setting::new(key::LOOK_FILE, key::LOOK_FILE_HINT).folded(Fold::Advanced);
 
-/// A row of the Color section's fold.
 const fn tuned(title: Key, hint: Key) -> Setting {
     Setting::new(title, hint).under(key::LOOK_COLOR).folded(Fold::Color)
 }
 
+const fn detail(title: Key, hint: Key) -> Setting {
+    Setting::new(title, hint).under(key::LOOK_SURFACE).folded(Fold::Details)
+}
+
+fn manual_accent(knobs: &Knobs) -> bool {
+    knobs.accent != Accent::AUTO
+}
+
+pub(super) fn list_color(knobs: &Knobs, rows: &mut Vec<Setting>) {
+    if manual_accent(knobs) {
+        rows.extend([LOOK_LIGHTNESS, LOOK_CHROMA, LOOK_HUE]);
+    }
+    rows.extend([LOOK_CONTRAST, LOOK_GROUND, LOOK_LIFT, LOOK_POP_LIFT, LOOK_TINT, LOOK_COLORS]);
+}
+
+struct Detail(Setting, f32, (f32, f32), usize, fn(&mut Knobs, f32));
+
+fn details(knobs: &Knobs) -> impl Iterator<Item = Detail> {
+    let surface = knobs.surface;
+    let rows = [
+        Detail(LOOK_VEIL, knobs.veil, VEIL, 2, |k, v| k.veil = v),
+        Detail(LOOK_FROST, knobs.frost, FROST, 0, |k, v| k.frost = v),
+        Detail(LOOK_POP_VEIL, knobs.pop_veil, VEIL, 2, |k, v| k.pop_veil = v),
+        Detail(LOOK_POP_FROST, knobs.pop_frost, FROST, 0, |k, v| k.pop_frost = v),
+    ];
+    let lens = (surface == Surface::Glass).then_some(Detail(LOOK_LENS, knobs.lens, LENS, 0, |k, v| k.lens = v));
+    rows.into_iter().filter(move |_| surface != Surface::Flat).chain(lens)
+}
+
+pub(super) fn detail_settings(knobs: &Knobs) -> impl Iterator<Item = Setting> {
+    details(knobs).map(|row| row.0)
+}
+
 impl SettingsView {
-    /// A fold: its name with a chevron, and under it the rows `rows` makes while it is open.
     pub(super) fn fold(
         &self,
         id: &'static str,
@@ -61,27 +92,15 @@ impl SettingsView {
         row.py(tokens(cx).u(3.)).children(body).into_any_element()
     }
 
-    /// What a surface that is not flat has: its veil and blur, the menus' own, and the glass's bend.
     pub(super) fn details(&self, knobs: &Knobs, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if knobs.surface == Surface::Flat {
-            return None;
-        }
-        let glass = knobs.surface == Surface::Glass;
+        let mut rows = details(knobs).peekable();
+        rows.peek()?;
         Some(self.fold(
             "look-details",
             key::LOOK_DETAILS,
             Fold::Details,
-            move |view, cx| {
-                let mut rows = vec![
-                    view.slider(&LOOK_VEIL, knobs.veil, VEIL, 2, |k, v| k.veil = v, cx),
-                    view.slider(&LOOK_FROST, knobs.frost, FROST, 0, |k, v| k.frost = v, cx),
-                    view.slider(&LOOK_POP_VEIL, knobs.pop_veil, VEIL, 2, |k, v| k.pop_veil = v, cx),
-                    view.slider(&LOOK_POP_FROST, knobs.pop_frost, FROST, 0, |k, v| k.pop_frost = v, cx),
-                ];
-                if glass {
-                    rows.push(view.slider(&LOOK_LENS, knobs.lens, LENS, 0, |k, v| k.lens = v, cx));
-                }
-                rows
+            |view, cx| {
+                rows.map(|Detail(setting, value, bounds, decimals, set)| view.slider(&setting, value, bounds, decimals, set, cx)).collect()
             },
             cx,
         ))
@@ -91,7 +110,7 @@ impl SettingsView {
     pub(super) fn tuning(&self, knobs: &Knobs, cx: &mut Context<Self>) -> Vec<Anchored<Div>> {
         let accent = look::accent(cx);
         let mut rows = Vec::new();
-        if knobs.accent != Accent::AUTO {
+        if manual_accent(knobs) {
             rows.extend([
                 self.slider(&LOOK_LIGHTNESS, accent.l, (0.3, 0.95), 2, move |k, v| k.accent = Accent::Set(accent.with_l(v)), cx),
                 self.slider(&LOOK_CHROMA, accent.c, (0., 0.37), 3, move |k, v| k.accent = Accent::Set(accent.with_c(v)), cx),

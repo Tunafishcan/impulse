@@ -5,7 +5,7 @@ use i18n::Key;
 use tweak_ui::widgets::EDGE_AREA;
 
 use super::{
-    cards::{nearby, track},
+    cards::{keys, nearby, track},
     docks::{self, Spec},
 };
 use crate::ui::{assets::Icon, key};
@@ -17,16 +17,18 @@ pub(super) const MINIMAP: &str = "minimap";
 pub(super) const NEARBY: &str = "nearby";
 pub(super) const TOASTS: &str = "toasts";
 pub(super) const TRACKING: &str = "tracking";
+pub(super) const KEYS: &str = "keys";
 // The top bar's height, where the docks start; the screen edge's margin; the first columns' widths.
 pub(super) const TOP: f32 = 88.;
 pub(super) const EDGE: f32 = 24.;
 pub(super) const GAP: f32 = 16.;
 const LIST: f32 = 560.;
 const SIDE: f32 = 320.;
+const BAR: f32 = 760.;
 
 /// A dock hidden until toggled, moved by its header only, keeping its first size, not on an edge.
 const fn dock(id: &'static str, title: Key, icon: Icon, first: fn(Size<Pixels>) -> Bounds<Pixels>) -> Spec {
-    Spec { id, title, icon, first, smallest: None, full: None, shown: false, body_moves: false, fits: false, edge: false }
+    Spec { id, title, icon, first, smallest: None, full: None, shown: false, body_moves: false, fits: false, edge: false, bare: false }
 }
 
 pub(super) static MODS_DOCK: Spec =
@@ -42,7 +44,7 @@ pub(super) static MAP_DOCK: Spec = Spec {
 
 pub(super) static SESSION_DOCK: Spec = Spec { shown: true, ..dock(SESSION, key::OVERLAY_DOCK_SESSION, Icon::Clock, side_first) };
 
-// The four below also show over the game while Impulse is behind it.
+// Those below also show over the game while Impulse is behind it.
 pub(super) static MINIMAP_DOCK: Spec = Spec {
     smallest: Some(size(px(200.), px(200.))),
     body_moves: true,
@@ -61,8 +63,13 @@ pub(super) static TOASTS_DOCK: Spec =
 pub(super) static TRACKING_DOCK: Spec =
     Spec { body_moves: true, fits: true, ..dock(TRACKING, key::OVERLAY_DOCK_TRACKING, Icon::Navigation, tracking_first) };
 
+// While a pin is aimed at or moved.
+pub(super) static KEYS_DOCK: Spec =
+    Spec { shown: true, body_moves: true, fits: true, bare: true, ..dock(KEYS, key::WORLD_SHORTCUTS, Icon::Keyboard, keys_first) };
+
 /// The toolbar's order.
-pub(super) static DOCKS: [&Spec; 7] = [&MODS_DOCK, &MAP_DOCK, &SESSION_DOCK, &MINIMAP_DOCK, &NEARBY_DOCK, &TRACKING_DOCK, &TOASTS_DOCK];
+pub(super) static DOCKS: [&Spec; 8] =
+    [&MODS_DOCK, &MAP_DOCK, &SESSION_DOCK, &MINIMAP_DOCK, &NEARBY_DOCK, &TRACKING_DOCK, &TOASTS_DOCK, &KEYS_DOCK];
 
 fn list_first(screen: Size<Pixels>) -> Bounds<Pixels> {
     Bounds::new(point(px(EDGE), px(TOP)), size(px(LIST), screen.height - px(TOP + EDGE)))
@@ -94,6 +101,12 @@ fn tracking_first(screen: Size<Pixels>) -> Bounds<Pixels> {
 
 fn nearby_first(_: Size<Pixels>) -> Bounds<Pixels> {
     Bounds::new(point(px(EDGE), px(TOP + SIDE + GAP)), size(px(SIDE), docks::tall(nearby::TALLEST)))
+}
+
+/// Low in the middle.
+fn keys_first(screen: Size<Pixels>) -> Bounds<Pixels> {
+    let size = size(px(BAR).min(screen.width - px(2. * EDGE)), docks::tall(keys::TALLEST));
+    Bounds::new(point((screen.width - size.width) / 2., screen.height - size.height - px(EDGE)), size)
 }
 
 /// The notes' box, its border around: on the right, under the top bar.

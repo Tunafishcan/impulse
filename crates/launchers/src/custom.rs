@@ -94,7 +94,7 @@ pub fn install(game: Option<&Game>, games: &[Game], exe: &Path) -> Option<Found>
             matches.push(matched);
         }
     }
-    Some(Found { install: settled(install, &exes), matches })
+    Some(Found { install: settled(install, &exes), matches, unread: None })
 }
 
 #[cfg(test)]

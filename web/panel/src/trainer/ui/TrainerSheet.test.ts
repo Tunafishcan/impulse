@@ -235,7 +235,7 @@ it('shows the game beside a number, a readout by option, and sends nothing for r
     view.unmount();
 });
 
-it('filters by a collection, turns it on by id and stays on it through a new sheet', async () => {
+it('filters by a collection, turns it on by id and keeps it through a reordered sheet', async () => {
     const row = (name: string, more: Partial<CheatRow> = {}): CheatRow => ({
         name,
         description: null,
@@ -313,11 +313,33 @@ it('filters by a collection, turns it on by id and stays on it through a new she
     expect(button('Activate').attributes('disabled')).toBeDefined();
     expect(send).not.toHaveBeenCalled();
 
-    await view.setProps({ live: true, trainer: { ...trainer, sheet: 8 } });
+    // Same profile, rows reordered: sheet 7's indices would name Speed now.
+    const reordered = [cheats[1]!, cheats[0]!, cheats[2]!, cheats[3]!];
     await view.setProps({
-        collections: { ...collections, sheet: 8 },
-        values: { ...values, sheet: 8 },
+        live: true,
+        collections: null,
+        values: null,
+        trainer: { ...trainer, sheet: 8, trainer: { state: 'ready', cheats: reordered, sections } },
     });
+    expect(names()).toEqual(['Armor', 'Speed', 'Gold']);
+    expect(marks()).toEqual([]);
+    expect(view.findAll('button').some((one) => one.text() === 'Activate')).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    const moved: Collections = {
+        ...collections,
+        sheet: 8,
+        collections: [
+            {
+                ...collections.collections[0]!,
+                mods: [
+                    [1, 1],
+                    [3, 1],
+                ],
+            },
+            collections.collections[1]!,
+        ],
+    };
+    await view.setProps({ collections: moved, values: { ...values, sheet: 8 } });
     expect(names()).toEqual(['Armor', 'Gold']);
     expect(view.get('[role="switch"]').attributes('aria-checked')).toBe('false');
     await button('Activate').trigger('click');
@@ -330,8 +352,7 @@ it('filters by a collection, turns it on by id and stays on it through a new she
     expect(names()).toEqual(['Gold']);
     expect(button('Activate').attributes('disabled')).toBeDefined();
     // Deleted on the PC: the whole list is back.
-    const left = collections.collections.slice(0, 1);
-    await view.setProps({ collections: { ...collections, sheet: 8, collections: left } });
+    await view.setProps({ collections: { ...moved, collections: moved.collections.slice(0, 1) } });
     expect(names()).toEqual(['Armor', 'Speed', 'Gold']);
     view.unmount();
 });

@@ -59,6 +59,20 @@ fn a_file_an_older_build_wrote_back_is_not_qualified_twice_nor_its_copy_replaced
 }
 
 #[test]
+fn a_map_file_already_moved_is_not_replaced_and_both_are_kept() {
+    let paths = temp_paths();
+    let moved = paths.map_state().join("s").join("v1");
+    fs::create_dir_all(&moved).unwrap();
+    fs::write(moved.join("Ab1.json"), "moved").unwrap();
+    fs::write(paths.map_state().join("Ab1.json"), "flat").unwrap();
+    for _ in 0..2 {
+        migrate(&paths, &source());
+        assert_eq!(fs::read_to_string(moved.join("Ab1.json")).unwrap(), "moved");
+        assert_eq!(fs::read_to_string(paths.map_state().join("Ab1.json")).unwrap(), "flat");
+    }
+}
+
+#[test]
 fn newer_and_damaged_files_stay_as_they_are() {
     let paths = temp_paths();
     put(paths.games(), json!({"version": 3, "games": {}}));

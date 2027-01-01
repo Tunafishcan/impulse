@@ -156,7 +156,7 @@ impl<'a> Listing<'a> {
         for pin in self.saved.pins().filter(|pin| marks.matches(pin)) {
             let found = self.saved.found_mine(pin);
             counts.available.add(found);
-            if !marks.passes(pin, found, inspect) {
+            if !marks.passes(self.map, pin, found, inspect) {
                 continue;
             }
             progress.add(pin.stands_for(), found);

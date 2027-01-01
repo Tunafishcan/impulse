@@ -50,8 +50,8 @@ impl Link {
             Link::Email => format!("mailto:{EMAIL}?subject=Impulse%20{VERSION}"),
             // Google's consent screen names the same page.
             Link::Privacy => "https://impulse.kitbyte.dev/privacy.html".into(),
-            // Android releases are never latest: the search lists them alone.
-            Link::Android => format!("{REPO}/releases?q=android-v&expanded=true"),
+            // Never latest: the search knows them by their title (`android.yml`), as it takes no prefix of a tag.
+            Link::Android => format!("{REPO}/releases?q=%22Impulse+for+Android%22&expanded=true"),
         }
     }
 }

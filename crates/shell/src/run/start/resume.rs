@@ -1,6 +1,6 @@
 //! A restart as administrator, a game Impulse hosts, or a launch from the game list continues a launch: once the game
-//! is listed it is opened, and started once its trainer is there. The "game updated" question is not asked again: the
-//! user answered it before.
+//! is listed it is opened, and started once its trainer is there, at once when it is played with none. The "game
+//! updated" question is not asked again: the user answered it before.
 
 use std::path::Path;
 
@@ -11,19 +11,20 @@ use model::{Failure, FailureKind};
 
 use crate::{
     library::{Library, LibraryEvent},
-    run::{Failed, Pending, RunEvent, Runs},
+    run::{Failed, Intent, Pending, RunEvent, Runs},
     trainer::{TrainerEvent, Trainers},
     ui::{key, text::app_text},
 };
 
 pub(in crate::run) struct Resume {
-    game: Pending,
+    pending: Pending,
+    intent: Intent,
     opened: Option<(GameId, Option<model::Ref>)>,
     _watch: [Subscription; 2],
 }
 
 impl Resume {
-    pub fn new(game: Pending, library: &Entity<Library>, trainers: &Entity<Trainers>, cx: &mut Context<Runs>) -> Self {
+    fn new(pending: Pending, intent: Intent, library: &Entity<Library>, trainers: &Entity<Trainers>, cx: &mut Context<Runs>) -> Self {
         let listed = cx.subscribe(library, |runs, _, event: &LibraryEvent, cx| match event {
             LibraryEvent::Listed => runs.resume_open(cx),
             LibraryEvent::Opened | LibraryEvent::Switched => runs.resume_start(cx),
@@ -35,14 +36,14 @@ impl Resume {
                 runs.resume_start(cx);
             }
         });
-        Self { game, opened: None, _watch: [listed, installed] }
+        Self { pending, intent, opened: None, _watch: [listed, installed] }
     }
 }
 
 impl Runs {
-    /// Continues a launch: `game` opens once listed and starts once it can.
-    pub fn resume(&mut self, game: Pending, cx: &mut Context<Self>) {
-        if let Pending::Exe(exe) = &game {
+    /// Continues a launch: the game opens once listed and starts once it can.
+    pub fn resume(&mut self, pending: Pending, intent: Intent, cx: &mut Context<Self>) {
+        if let Pending::Exe(exe) = &pending {
             self.refresh_hosted(exe, cx);
             // The hosted game outlives the one-shot auto-start, even across a catalog refresh.
             let exe = exe.clone();
@@ -52,10 +53,10 @@ impl Runs {
             })
             .detach();
         }
-        if let Pending::UnderWay(game) = &game {
+        if let Pending::UnderWay(game) = &pending {
             self.hosted = vec![game.clone()];
         }
-        self.resume = Some(Resume::new(game, &self.library, &self.trainers, cx));
+        self.resume = Some(Resume::new(pending, intent, &self.library, &self.trainers, cx));
         self.resume_open(cx);
     }
 
@@ -63,20 +64,23 @@ impl Runs {
     /// not listed or not `queued`.
     pub fn launch(&mut self, game: GameId, cx: &mut Context<Self>) {
         if !self.try_start(&game, cx) && self.library.read(cx).game(&game).is_some_and(|game| self.queued(game)) {
-            self.resume(Pending::Game(game), cx);
+            self.resume(Pending::Game(game), Intent::Trainer, cx);
         }
     }
 
-    /// Leaves the start to `outside`, when there is one, and quits: it opens Impulse again beside the game, to `attach`.
-    pub(super) fn hand_over(&mut self, game: &GameId, site: &Site, attach: bool, cx: &mut Context<Self>) -> bool {
+    /// Leaves the start to `outside`, when there is one, and quits: it opens Impulse again beside the game.
+    pub(super) fn hand_over(&mut self, game: &GameId, site: &Site, intent: Intent, cx: &mut Context<Self>) -> bool {
         let Some(outside) = &self.outside else { return false };
-        match outside(&site.install.origin, attach.then_some(game)) {
+        match outside(&site.install.origin, game, intent) {
             Ok(()) => cx.quit(),
             Err(e) => {
                 log::warn!("the start was not handed over: {e:#}");
                 self.resume = None;
                 self.failures.clear();
-                let trainer = self.library.read(cx).game(game).and_then(|listed| listed.stamp.trainer.clone());
+                let trainer = match intent {
+                    Intent::Trainer => self.library.read(cx).game(game).and_then(|listed| listed.stamp.trainer.clone()),
+                    Intent::Alone => None,
+                };
                 let error = Failure::new(FailureKind::LaunchFailed).saying(app_text(key::RUN_QUIT_FIRST));
                 self.failures.push(Failed { game: game.clone(), trainer, error, may_remain: false });
                 self.changed(RunEvent::Failed, cx);
@@ -85,8 +89,8 @@ impl Runs {
         true
     }
 
-    /// RESTART AS ADMINISTRATOR: the new Impulse launches `game`; this one quits once the prompt is accepted.
-    pub fn restart_elevated(&mut self, game: GameId, cx: &mut Context<Self>) {
+    /// RESTART AS ADMINISTRATOR: the new Impulse goes on with `game`; this one quits once the prompt is accepted.
+    pub fn restart_elevated(&mut self, game: GameId, intent: Intent, cx: &mut Context<Self>) {
         if self.is_active() {
             return;
         }
@@ -94,7 +98,7 @@ impl Runs {
         cx.notify();
         let restart = self.restart;
         cx.spawn(async move |runs, cx| {
-            let restarted = unblock(move || restart(&game)).await;
+            let restarted = unblock(move || restart(&game, intent)).await;
             runs.update(cx, |runs, cx| match restarted {
                 // The new Impulse waits for this one to end before it takes over.
                 Ok(true) => cx.quit(),
@@ -124,7 +128,7 @@ impl Runs {
     pub(super) fn resume_open(&mut self, cx: &mut Context<Self>) {
         let Some(resume) = self.resume.as_mut().filter(|resume| resume.opened.is_none()) else { return };
         let library = self.library.read(cx);
-        let game = match &resume.game {
+        let game = match &resume.pending {
             Pending::Game(game) | Pending::UnderWay(game) => library.game(game).map(|listed| listed.id.clone()),
             Pending::Exe(_) => match self.hosted.as_slice() {
                 [] => return,
@@ -136,7 +140,7 @@ impl Runs {
             },
         };
         let Some(game) = game else { return };
-        if let Pending::Exe(exe) = &resume.game
+        if let Pending::Exe(exe) = &resume.pending
             && !self.library.update(cx, |library, cx| library.started_by(&game, exe, cx))
         {
             // Started, it would run the user's executable beside this one.
@@ -157,15 +161,19 @@ impl Runs {
 
     /// Starts the game once, when it can. The user opening another game drops the request.
     pub(super) fn resume_start(&mut self, cx: &mut Context<Self>) {
-        let Some(Resume { game: request, opened: Some((game, trainer)), .. }) = &self.resume else { return };
+        let Some(Resume { pending, intent, opened: Some((game, trainer)), .. }) = &self.resume else { return };
         let library = self.library.read(cx);
-        let changed = matches!(request, Pending::Exe(_)) && self.hosted.as_slice() != std::slice::from_ref(game);
+        let changed = matches!(pending, Pending::Exe(_)) && self.hosted.as_slice() != std::slice::from_ref(game);
         let listed = library.game(game);
         let replaced = trainer.as_ref().is_some_and(|id| listed.and_then(|game| game.stamp.trainer.as_ref()) != Some(id));
         if changed || replaced || library.open_id() != Some(game) || self.is_active() {
             self.resume = None;
-        } else {
-            self.start(game.clone(), cx);
+            return;
+        }
+        let (game, intent) = (game.clone(), *intent);
+        match intent {
+            Intent::Trainer => self.start(game, cx),
+            Intent::Alone => self.play_alone(&game, cx),
         }
     }
 }

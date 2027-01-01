@@ -15,7 +15,7 @@ describe('the page', () => {
     it('reads only the properties the theme or the kit declares', () => {
         const kit = read('node_modules/@tweak/ui/src', /\.css$/).map((file) => file.text);
         const declared = new Set([
-            ...themes.hud.map(([name]) => name),
+            ...themes.default.map(([name]) => name),
             ...kit.flatMap((text) =>
                 [...text.matchAll(/(--[\w-]+)\s*:/g)].map((match) => match[1]),
             ),

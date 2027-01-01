@@ -103,7 +103,13 @@ pub(super) fn collections(generation: u32, library: &Entity<Library>, trainers: 
         name: kept.name.clone(),
         icon: kept.icon.clone(),
         color: kept.color,
-        mods: kept.members().filter_map(|id| Some((*places.get(id)? as u32, kept.mods.get(id).copied()))).collect(),
+        mods: kept
+            .members()
+            .filter_map(|id| {
+                let index = *places.get(id)?;
+                Some((index as u32, sheet.wanted_value(index, &kept.mods)))
+            })
+            .collect(),
     });
     let collections = collections.collect();
     View::Collections { sheet: generation, profile: Some(profile_of(sheet)), collections }

@@ -4,26 +4,17 @@ use client::{
     map::state::{Layers, Link, PinEdit},
     storage::Paths,
 };
-use model::{Category, Frame, Group, Point};
+use model::{Category, Group, Point};
 
 use super::*;
-use crate::{Load, map::sidebar::Results, run::Fix};
-
-fn blank() -> Map {
-    let frame = Frame { axes: [0, 2, 1], origin: Point { x: 0., y: 0. }, scale: (1., 1.) };
-    let group = Group { id: "g".into(), name: String::new(), icon: None };
-    Map {
-        tile_sets: vec![],
-        background: 0,
-        categories: vec![Category { id: "c".into(), name: String::new(), color: 0, shown: true, groups: vec![group] }],
-        pins: vec![],
-        regions: vec![],
-        labels: vec![],
-        frame: Some(frame),
-        teleport: false,
-        unfinished: false,
-    }
-}
+use crate::{
+    Load,
+    map::{
+        fixture::{self, blank},
+        sidebar::Results,
+    },
+    run::Fix,
+};
 
 #[test]
 fn totals_cover_every_page_and_only_order_changes_with_a_fix() {
@@ -71,17 +62,7 @@ fn totals_cover_every_page_and_only_order_changes_with_a_fix() {
 }
 
 fn pin(id: &str, name: &str, group: (usize, usize)) -> model::Pin {
-    model::Pin {
-        id: id.into(),
-        name: name.into(),
-        group,
-        at: Point { x: 0., y: 0. },
-        description: String::new(),
-        image: None,
-        video: None,
-        position: None,
-        level: None,
-    }
+    model::Pin { id: id.into(), name: name.into(), group, ..fixture::pin(0., 0.) }
 }
 
 #[test]

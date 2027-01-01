@@ -85,9 +85,10 @@ describe('the session state', () => {
         expect(isLive(apply(next, { ...run, sheet: 3, run: null, state: 'idle' }))).toBe(false);
     });
 
-    it('keeps the collections through a new sheet, not for another trainer', () => {
+    it('shows the collections only with the sheet and trainer they name', () => {
         const kept = apply(shown, { type: 'collections', sheet: 2, profile: 5, collections: [] });
-        expect(collectionsOf(apply(kept, { ...shown.trainer!, sheet: 3 }))?.sheet).toBe(2);
+        expect(collectionsOf(kept)?.sheet).toBe(2);
+        expect(collectionsOf(apply(kept, { ...shown.trainer!, sheet: 3 }))).toBeNull();
         expect(collectionsOf(apply(kept, { ...shown.trainer!, profile: 6 }))).toBeNull();
     });
 

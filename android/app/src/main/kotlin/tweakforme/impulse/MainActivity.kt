@@ -1,6 +1,7 @@
 package tweakforme.impulse
 
 import android.Manifest
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -52,6 +53,7 @@ class MainActivity : ComponentActivity(), Panel.Events {
         set(origin) = prefs.edit { putString(ORIGIN, origin) }
 
     private var panel: Panel? = null
+    private var cameraOff: AlertDialog? = null
     private var pageBars = 0
     private val onUpdate = ::showUpdate
 
@@ -118,6 +120,7 @@ class MainActivity : ComponentActivity(), Panel.Events {
     }
 
     override fun onDestroy() {
+        cameraOff?.dismiss()
         panel?.destroy()
         super.onDestroy()
     }
@@ -221,8 +224,20 @@ class MainActivity : ComponentActivity(), Panel.Events {
                 load(pairing.code)
             }
             text != null -> Toast.makeText(this, R.string.android_scan_wrong, Toast.LENGTH_LONG).show()
-            result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true -> show(Screen.CameraOff)
+            result.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true -> cameraDenied()
         }
+    }
+
+    // A scan can start on a live panel. Back or a cancelled retry must leave it running.
+    private fun cameraDenied() {
+        cameraOff = AlertDialog.Builder(this)
+            .setIcon(R.drawable.icon_camera_off)
+            .setTitle(R.string.android_camera_off_title)
+            .setMessage(R.string.android_camera_off_body)
+            .setPositiveButton(Action.Settings.label) { _, _ -> act(Action.Settings) }
+            .setNegativeButton(Action.Scan.label) { _, _ -> scan() }
+            .setOnDismissListener { cameraOff = null }
+            .show()
     }
 
     private fun awake(on: Boolean) {

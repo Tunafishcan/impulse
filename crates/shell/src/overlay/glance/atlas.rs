@@ -30,16 +30,16 @@ pub(super) struct Slot {
 /// Which card is where, in the order of `KINDS`.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Layout {
-    slots: [Option<Slot>; 4],
+    slots: [Option<Slot>; KINDS.len()],
     /// The atlas on the screen.
     pub host: Area,
 }
 
 impl Layout {
     /// `places` in a frame of the size `frame`, the atlas at `origin` with `gap` pixels between the cards.
-    pub fn pack(places: [Option<Area>; 4], frame: (u32, u32), origin: (i32, i32), gap: u32) -> Option<Self> {
+    pub fn pack(places: [Option<Area>; KINDS.len()], frame: (u32, u32), origin: (i32, i32), gap: u32) -> Option<Self> {
         let mut host = Area { left: origin.0, top: origin.1, width: 0, height: 0 };
-        let mut slots = [None; 4];
+        let mut slots = [None; KINDS.len()];
         for (slot, place) in slots.iter_mut().zip(places) {
             let Some(place) = place else { continue };
             let Area { width, height, .. } = place;
@@ -73,7 +73,7 @@ impl Layout {
 
 #[derive(Default)]
 pub(super) struct Sheet {
-    cards: [Option<(Crop, Entity<Card>)>; 4],
+    cards: [Option<(Crop, Entity<Card>)>; KINDS.len()],
 }
 
 impl Sheet {
@@ -258,7 +258,7 @@ impl Glance {
             };
         }
         if (atlas.route, atlas.layout) != (route, Some(layout)) {
-            return Some(super::Call::Pack { game, hwnd: atlas.hwnd, layout, route });
+            return Some(super::Call::Pack { game, hwnd: atlas.hwnd, layout: Box::new(layout), route });
         }
         // The panes stay over the game until they are in it.
         if route == Route::Game && atlas.sent() {
@@ -286,11 +286,11 @@ impl Glance {
         let regions: Vec<_> = layout.slots().map(|(_, slot)| slot.crop).collect();
         let mut send = self.sender(&layout, route, old, &status, cx)?;
         let atlas = self.atlas.as_ref().context("the atlas closed")?;
-        let (maps, layer, rail) = (self.maps.clone(), self.layer.clone(), self.notes.read(cx).rail().clone());
+        let (maps, layer, rail, world) = (self.maps.clone(), self.layer.clone(), self.notes.read(cx).rail().clone(), self.world.clone());
         let (wake, count) = (self.wake.clone(), regions.len());
         let timeout = Rc::downgrade(&status);
         let supported = atlas.window.update(cx, |sheet, window, cx| {
-            sheet.set(layout, window, cx, |kind, cx| Card::new(kind, maps.clone(), layer.clone(), rail.clone(), cx));
+            sheet.set(layout, window, cx, |kind, cx| Card::new(kind, maps.clone(), layer.clone(), rail.clone(), world.clone(), cx));
             window.mirror_regions(
                 regions,
                 Box::new(move |frames| {
@@ -377,7 +377,7 @@ mod tests {
 
     #[test]
     fn crops_keep_layer_order_across_gaps_and_do_not_move_with_the_cards() {
-        let mut places = [Some(place(401, 353)), None, Some(place(400, 161)), Some(place(410, 262))];
+        let mut places = [Some(place(401, 353)), None, Some(place(400, 161)), Some(place(410, 262)), None, None];
         let pack = |places, gap| Layout::pack(places, FRAME, (-1920, 0), gap).unwrap();
         let layout = pack(places, 0);
         assert_eq!(layout.host, Area { left: -1920, top: 0, width: 410, height: 776 });
@@ -397,9 +397,9 @@ mod tests {
 
     #[test]
     fn empty_invalid_and_oversized_layouts_do_not_request_a_whole_frame() {
-        assert!(Layout::pack([None; 4], FRAME, (0, 0), 0).is_none());
+        assert!(Layout::pack([None; KINDS.len()], FRAME, (0, 0), 0).is_none());
         for bad in [place(0, 5), place(4, 0), place(16385, 1), place(10, 4097), place(1, u32::MAX)] {
-            assert!(Layout::pack([Some(bad); 4], FRAME, (0, 0), 0).is_none());
+            assert!(Layout::pack([Some(bad); KINDS.len()], FRAME, (0, 0), 0).is_none());
         }
     }
 }

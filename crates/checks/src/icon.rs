@@ -1,4 +1,5 @@
-//! The files `logo` makes: the executable's icon and its vector copy, the panel's favicon and its pulse's beat.
+//! The files `logo` makes: the executable's icon and its vector copy, the app catalogs' picture, the panel's favicon and
+//! its pulse's beat.
 
 use crate::made_from;
 
@@ -9,6 +10,7 @@ fn the_brand_files_follow_logo() {
         "// Made by crates/checks from crates/logo: the brand's beat in its mark's 16 px box.\nexport const BEAT = [\n{points}] as const;\n"
     );
     let made = [
+        (".github/media/logo.png", logo::png(512)),
         ("crates/app/assets/logo.ico", logo::ico()),
         ("crates/app/assets/logo.svg", logo::svg().into_bytes()),
         ("web/panel/public/favicon.ico", logo::ico()),

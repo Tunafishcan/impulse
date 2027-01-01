@@ -1,5 +1,5 @@
 //! Search everywhere (Ctrl+K): one field over what its providers list as it opens (games, the open game's actions,
-//! Settings), ranked as one. A provider is a slice's; `Page` gives them in the order their groups show.
+//! Settings, HELP), ranked as one. A provider is a slice's; `Page` gives them in the order their groups show.
 
 mod palette;
 
@@ -9,7 +9,7 @@ pub use palette::Search;
 
 use crate::ui::Run;
 
-/// Which row comes first among equal matches: what the user has, then Settings, then what they could get.
+/// Which row comes first among equal matches: what the user has, then Settings, what they could get, how it works.
 #[derive(Clone, Copy)]
 pub enum Tier {
     /// A listed game, the open game's commands, the library's actions.
@@ -17,6 +17,7 @@ pub enum Tier {
     Settings,
     /// A title with a trainer not in the library.
     Catalog,
+    Help,
 }
 
 /// A row of the search.

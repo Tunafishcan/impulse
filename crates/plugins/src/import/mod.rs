@@ -9,7 +9,7 @@ mod tests;
 use std::collections::{HashMap, HashSet};
 
 use anyhow::{Context, Result, ensure};
-use model::{Category, Glyph, Group, Icon, Label, Map, Picture, Pin, Point, Region, Text, TileSet, Tiles};
+use model::{Category, Glyph, Group, Icon, Label, Map, Picture, Pin, Places, Point, Region, Text, TileSet, Tiles};
 use sdk::wire;
 
 pub use discovery::{offers, titles};
@@ -53,7 +53,9 @@ fn convert(scope: &Scope, map: wire::Map) -> Result<Map> {
         pins: map.pins.into_iter().map(|given| pin(scope, given, &groups, &mut pins)).collect::<Result<_>>()?,
         regions: map.regions.into_iter().map(|given| region(given, &mut regions)).collect::<Result<_>>()?,
         labels: map.labels.into_iter().map(label).collect::<Result<_>>()?,
+        places: Places::Trainer,
         frame: None,
+        tied_to: None,
         teleport: false,
         unfinished: map.unfinished,
     })
@@ -171,7 +173,8 @@ fn tile_set(scope: &Scope, set: wire::TileSet) -> Result<Option<TileSet>> {
         log::debug!("{}: {}: tiles off the plugin's hosts", scope.source.as_str(), at());
         return Ok(None);
     };
-    let tiles = Tiles { template, flipped: set.flipped, size: set.size, min_zoom: set.min_zoom, max_zoom: set.max_zoom, bounds };
+    let tiles =
+        Tiles { template: Some(template), flipped: set.flipped, size: set.size, min_zoom: set.min_zoom, max_zoom: set.max_zoom, bounds };
     Ok(Some(TileSet { name: Text::Plain(text("tile set name", set.name, NAME)?), tiles, id: set.id }))
 }
 

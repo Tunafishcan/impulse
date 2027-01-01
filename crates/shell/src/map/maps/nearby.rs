@@ -22,13 +22,17 @@ impl Maps {
     /// The live game's TELEPORT HEIGHT, given to the live board first.
     pub fn teleport_nearby(&mut self, cx: &mut Context<Self>) {
         let Some((place, name)) = self.teleport_target(cx) else { return };
+        self.teleport_live(place, name, cx);
+    }
+
+    pub(super) fn teleport_live(&mut self, place: Place, name: SharedString, cx: &mut Context<Self>) {
         self.teleporting = Some(name);
         let game = self.runs.read(cx).live_run().map(|(game, _)| game.clone());
         let lift = game.and_then(|game| self.trainers.read(cx).game_profile(&game).teleport_lift).unwrap_or(0.);
         let board = self.live_map.read(cx).board.clone();
         board.update(cx, |board, cx| {
             board.set_lift(lift, cx);
-            board.teleport_to(&place, cx);
+            board.teleport_live(&place, cx);
         });
     }
 
@@ -36,20 +40,20 @@ impl Maps {
     fn teleport_target(&self, cx: &App) -> Option<(Place, SharedString)> {
         let live = self.live_map.read(cx);
         let (board, toast) = (live.board.read(cx), live.nearby().read(cx).toast()?);
-        let Spot { map, pin } = &toast.spot;
+        let Spot { map, pin, .. } = &toast.spot;
         if board.id() != Some(map) {
             return None;
         }
         let place = pin.place(board.map.ready()?)?;
-        board.can_teleport_to(&place).then(|| (place, toast.face.name.clone()))
+        board.live_landing(&place, cx).is_some().then(|| (place, toast.face.name.clone()))
     }
 
     pub fn mark_nearby(&mut self, cx: &mut Context<Self>) {
-        let Some(Spot { map, pin }) = self.nearby_spot(cx) else { return };
+        let Some(Spot { map, pin, .. }) = self.nearby_spot(cx) else { return };
         if !self.hold(&map, false, cx) {
             return log::warn!("MARK FOUND: the map is not the open game's");
         }
-        self.board.update(cx, |board, cx| board.then(&map, Then::Found(pin), cx));
+        self.board.update(cx, |board, cx| board.then(&map, Then::Mark(vec![pin], true), cx));
         let nearby = self.live_map.read(cx).nearby().clone();
         nearby.update(cx, |nearby, cx| nearby.dismiss(cx));
     }
@@ -61,29 +65,31 @@ impl Maps {
 
     /// The spot's card on the open big board, its map chosen first when the board holds another; false while its map is
     /// not one of the listed game's (the live game's may be on its way).
-    pub fn reveal(&mut self, Spot { map, pin }: &Spot, cx: &mut Context<Self>) -> bool {
-        let held = self.hold(map, true, cx);
+    pub fn reveal(&mut self, spot: &Spot, cx: &mut Context<Self>) -> bool {
+        let held = self.hold(&spot.map, true, cx);
         if held {
-            self.board.update(cx, |board, cx| board.then(map, Then::Open(pin.clone()), cx));
+            self.board.update(cx, |board, cx| board.then(&spot.map, Then::Open(spot.clone()), cx));
         }
         held
     }
 
-    fn holds(&self, map: &Ref, cx: &App) -> bool {
-        self.board.read(cx).id() == Some(map)
+    /// A closed board may still hold another game's copy or an earlier revision.
+    pub(super) fn holds(&self, index: usize, cx: &App) -> bool {
+        self.board.read(cx).requested(&self.offers[index], self.game.as_ref(), &self.locale)
     }
 
     /// The offer of `map`, one of the listed game's, where the big board holds it or may: another open map gives way
     /// only when `replace`.
-    fn reach(&self, map: &Ref, replace: bool, cx: &App) -> Option<usize> {
-        let index = self.offers.iter().position(|offer| offer.id == *map)?;
-        (replace || !self.is_open(cx) || self.holds(map, cx)).then_some(index)
+    pub(super) fn reach(&self, map: &Ref, replace: bool, cx: &App) -> Option<usize> {
+        // Two games can list the same map under different calibrations.
+        let index = self.offer_index(map)?;
+        (self.live == self.game && (replace || !self.is_open(cx) || self.holds(index, cx))).then_some(index)
     }
 
     /// Whether the big board holds `map` now, loaded or on its way.
-    fn hold(&mut self, map: &Ref, replace: bool, cx: &mut Context<Self>) -> bool {
+    pub(super) fn hold(&mut self, map: &Ref, replace: bool, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.reach(map, replace, cx) else { return false };
-        if !self.holds(map, cx) {
+        if !self.holds(index, cx) {
             if replace {
                 self.owed = None;
             }

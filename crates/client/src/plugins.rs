@@ -1,42 +1,26 @@
-//! The plugins' life in the registry: added at start and on install or enable, replaced when a setting changes,
-//! removed when disabled or removed. `app` gives the `Host`; every call blocks.
+//! Plugin registrations follow committed store changes. All host calls block.
 
 use std::{path::Path, sync::Arc};
 
-use model::{Approval, Failure, Installed, SourceId, Value};
+use model::{Approval, Failure, Installed, PluginHost, SourceId, Value};
 
-use crate::{Capabilities, Registry};
-
-/// The installed plugins' files, the lock and the values; `app` makes it over `plugins`.
-pub trait Host: Send + Sync {
-    fn list(&self) -> Vec<Installed>;
-    /// What installing the folder or `.zip` at `pick` would grant.
-    fn inspect(&self, pick: &Path) -> Result<Approval, Failure>;
-    /// Installs and enables what `approval` showed, unless the pick changed since.
-    fn install(&self, pick: &Path, approval: &Approval) -> Result<(), Failure>;
-    fn open(&self, id: &SourceId) -> Result<Capabilities, Failure>;
-    fn set_enabled(&self, id: &SourceId, on: bool);
-    /// Its files, lock entry, values and answers go; when the lock cannot be saved nothing goes and it fails.
-    fn remove(&self, id: &SourceId) -> Result<(), Failure>;
-    /// Saves a value that fits its setting.
-    fn set_value(&self, id: &SourceId, setting: &str, value: Value) -> Result<(), Failure>;
-}
+use crate::Registry;
 
 pub struct Plugins {
-    host: Arc<dyn Host>,
+    host: Arc<dyn PluginHost>,
     registry: Arc<Registry>,
 }
 
 impl Plugins {
-    pub fn new(host: Arc<dyn Host>, registry: Arc<Registry>) -> Self {
+    pub fn new(host: Arc<dyn PluginHost>, registry: Arc<Registry>) -> Self {
         Self { host, registry }
     }
 
     /// Adds every enabled plugin that opens; one that does not keeps its failure.
     pub fn start(&self) {
-        for plugin in self.host.list().into_iter().filter(|plugin| plugin.enabled) {
-            if let Err(e) = self.add(&plugin.id) {
-                log::warn!("plugin {}: {e}", plugin.id.as_str());
+        for id in self.host.enabled() {
+            if let Err(e) = self.activate(&id) {
+                log::warn!("plugin {}: {e}", id.as_str());
             }
         }
     }
@@ -51,44 +35,50 @@ impl Plugins {
 
     pub fn install(&self, pick: &Path, approval: &Approval) -> Result<(), Failure> {
         self.host.install(pick, approval)?;
-        self.add(&approval.id)
+        self.activate(&approval.id)
     }
 
     pub fn set_enabled(&self, id: &SourceId, on: bool) -> Result<(), Failure> {
-        self.host.set_enabled(id, on);
+        self.host.set_enabled(id, on)?;
         if on {
-            self.add(id)
+            self.activate(id)
         } else {
             self.registry.remove(id);
             Ok(())
         }
     }
 
-    /// Its calls end before its files go; if the host refuses, the existing registration is restored directly.
     pub fn remove(&self, id: &SourceId) -> Result<(), Failure> {
-        let had = self.registry.remove(id);
-        let Err(failure) = self.host.remove(id) else { return Ok(()) };
-        if let Some(capabilities) = had {
-            self.registry.add(capabilities);
-        }
-        Err(failure)
-    }
-
-    /// A running plugin opens again with the value: a replace, so its copies ask again.
-    pub fn set_value(&self, id: &SourceId, setting: &str, value: Value) -> Result<(), Failure> {
-        self.host.set_value(id, setting, value)?;
-        if self.registry.has(id) { self.add(id) } else { Ok(()) }
-    }
-
-    fn add(&self, id: &SourceId) -> Result<(), Failure> {
-        self.registry.add(self.host.open(id)?);
+        self.host.remove(id)?;
+        self.registry.remove(id);
         Ok(())
+    }
+
+    pub fn set_value(&self, id: &SourceId, setting: &str, value: Value) -> Result<(), Failure> {
+        if self.host.set_value(id, setting, value)? {
+            self.activate(id)?;
+        }
+        Ok(())
+    }
+
+    fn activate(&self, id: &SourceId) -> Result<(), Failure> {
+        match self.host.open(id) {
+            Ok(capabilities) => {
+                self.registry.add(capabilities);
+                Ok(())
+            }
+            Err(error) => {
+                // The saved version or settings supersede the old instance even if the new one won't open.
+                self.registry.remove(id);
+                Err(error)
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use model::{FailureKind, Maps, Source};
+    use model::{Capabilities, FailureKind, Maps, Source};
     use parking_lot::Mutex;
 
     use super::*;
@@ -111,26 +101,17 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         plugins: Mutex<Vec<(SourceId, bool)>>,
-        broken: Vec<SourceId>,
-        /// `remove` fails, as when the lock cannot be saved.
+        broken: Mutex<Vec<SourceId>>,
+        /// The lock cannot be saved.
         stuck: bool,
     }
 
-    impl Host for Fake {
+    impl PluginHost for Fake {
+        fn enabled(&self) -> Vec<SourceId> {
+            self.plugins.lock().iter().filter(|(_, enabled)| *enabled).map(|(id, _)| id.clone()).collect()
+        }
         fn list(&self) -> Vec<Installed> {
-            let installed = |(id, enabled): &(SourceId, bool)| Installed {
-                id: id.clone(),
-                name: String::new(),
-                version: String::new(),
-                hosts: Vec::new(),
-                links: Vec::new(),
-                enabled: *enabled,
-                settings: Vec::new(),
-                values: Vec::new(),
-                bytes: 0,
-                failure: None,
-            };
-            self.plugins.lock().iter().map(installed).collect()
+            panic!("registration must not measure caches or load settings")
         }
         fn inspect(&self, _: &Path) -> Result<Approval, Failure> {
             Err(Failure::new(FailureKind::Unsupported))
@@ -140,23 +121,30 @@ mod tests {
             Ok(())
         }
         fn open(&self, id: &SourceId) -> Result<Capabilities, Failure> {
-            if self.broken.contains(id) {
+            if self.broken.lock().contains(id) {
                 return Err(Failure::new(FailureKind::Refused));
             }
             Ok(Capabilities { maps: Some(Arc::new(Source1(id.clone()))), ..Capabilities::default() })
         }
-        fn set_enabled(&self, id: &SourceId, on: bool) {
+        fn set_enabled(&self, id: &SourceId, on: bool) -> Result<(), Failure> {
+            self.save()?;
             self.plugins.lock().iter_mut().filter(|(known, _)| known == id).for_each(|(_, enabled)| *enabled = on);
+            Ok(())
         }
         fn remove(&self, id: &SourceId) -> Result<(), Failure> {
-            if self.stuck {
-                return Err(Failure::new(FailureKind::Internal));
-            }
+            self.save()?;
             self.plugins.lock().retain(|(known, _)| known != id);
             Ok(())
         }
-        fn set_value(&self, _: &SourceId, _: &str, _: Value) -> Result<(), Failure> {
-            Ok(())
+        fn set_value(&self, id: &SourceId, _: &str, _: Value) -> Result<bool, Failure> {
+            self.save()?;
+            Ok(self.enabled().contains(id))
+        }
+    }
+
+    impl Fake {
+        fn save(&self) -> Result<(), Failure> {
+            if self.stuck { Err(Failure::new(FailureKind::Internal)) } else { Ok(()) }
         }
     }
 
@@ -168,11 +156,12 @@ mod tests {
     fn start_adds_the_enabled_plugins_that_open_and_disabling_or_removing_takes_them_out() {
         let fake = Fake {
             plugins: Mutex::new(vec![(id("plugin-a"), true), (id("plugin-b"), false), (id("plugin-c"), true)]),
-            broken: vec![id("plugin-c")],
+            broken: Mutex::new(vec![id("plugin-c")]),
             ..Fake::default()
         };
         let registry = Arc::new(Registry::default());
-        let plugins = Plugins::new(Arc::new(fake), registry.clone());
+        let fake = Arc::new(fake);
+        let plugins = Plugins::new(fake.clone(), registry.clone());
         plugins.start();
         let there = || ["plugin-a", "plugin-b", "plugin-c"].map(|name| registry.has(&id(name)));
         assert_eq!(there(), [true, false, false]);
@@ -182,24 +171,37 @@ mod tests {
         plugins.set_enabled(&id("plugin-a"), false).unwrap();
         plugins.remove(&id("plugin-b")).unwrap();
         assert_eq!(there(), [false, false, false]);
-        assert!(plugins.list().iter().all(|plugin| plugin.id != id("plugin-b")));
+        assert!(fake.plugins.lock().iter().all(|(known, _)| *known != id("plugin-b")));
     }
 
     #[test]
-    fn a_remove_the_host_refuses_puts_the_plugin_back() {
-        let fake =
-            Fake { plugins: Mutex::new(vec![(id("plugin-a"), true), (id("plugin-b"), false)]), broken: vec![id("plugin-a")], stuck: true };
+    fn a_refused_save_never_interrupts_the_registration() {
+        let plugin = id("plugin-a");
+        let fake = Fake { plugins: Mutex::new(vec![(plugin.clone(), true)]), stuck: true, ..Fake::default() };
         let registry = Arc::new(Registry::default());
-        registry.add(Capabilities { maps: Some(Arc::new(Source1(id("plugin-a")))), ..Capabilities::default() });
         let plugins = Plugins::new(Arc::new(fake), registry.clone());
-        let changes = registry.changes();
-        assert_eq!(plugins.remove(&id("plugin-a")).err().map(|e| e.kind), Some(FailureKind::Internal));
-        assert!(registry.has(&id("plugin-a")), "restored directly even if disk open would fail");
-        assert_eq!(plugins.remove(&id("plugin-b")).err().map(|e| e.kind), Some(FailureKind::Internal));
-        assert!(!registry.has(&id("plugin-b")), "a disabled plugin stays out of the registry");
-        let told: Vec<_> = futures::executor::block_on_stream(changes).take(2).map(|c| (c.source, c.added)).collect();
-        assert_eq!(told, [(id("plugin-a"), false), (id("plugin-a"), true)]);
-        assert_eq!(plugins.list().len(), 2);
+        plugins.start();
+        let mut changes = registry.changes();
+        assert!(plugins.set_enabled(&plugin, false).is_err());
+        assert!(plugins.set_value(&plugin, "level", Value::Number(2.)).is_err());
+        assert!(plugins.remove(&plugin).is_err());
+        assert!(registry.has(&plugin));
+        assert!(matches!(changes.try_recv(), Err(futures::channel::mpsc::TryRecvError::Empty)));
+    }
+
+    #[test]
+    fn a_failed_reopen_retires_the_old_instance_and_the_next_edit_retries() {
+        let plugin = id("plugin-a");
+        let host = Arc::new(Fake { plugins: Mutex::new(vec![(plugin.clone(), true)]), ..Fake::default() });
+        let registry = Arc::new(Registry::default());
+        let plugins = Plugins::new(host.clone(), registry.clone());
+        plugins.start();
+        host.broken.lock().push(plugin.clone());
+        assert!(plugins.set_value(&plugin, "level", Value::Number(2.)).is_err());
+        assert!(!registry.has(&plugin));
+        host.broken.lock().clear();
+        plugins.set_value(&plugin, "level", Value::Number(3.)).unwrap();
+        assert!(registry.has(&plugin));
     }
 
     #[test]
@@ -208,11 +210,11 @@ mod tests {
         let registry = Arc::new(Registry::default());
         let plugins = Plugins::new(Arc::new(fake), registry.clone());
         plugins.start();
-        let changes = registry.changes();
+        let mut changes = registry.changes();
         plugins.set_value(&id("plugin-a"), "level", Value::Number(2.)).unwrap();
         plugins.set_value(&id("plugin-b"), "level", Value::Number(2.)).unwrap();
-        let told: Vec<_> = futures::executor::block_on_stream(changes).take(2).map(|c| (c.source, c.added)).collect();
-        assert_eq!(told, [(id("plugin-a"), false), (id("plugin-a"), true)]);
+        let told = [(); 2].map(|_| changes.try_recv().unwrap());
+        assert_eq!(told.map(|c| (c.source, c.added)), [(id("plugin-a"), false), (id("plugin-a"), true)]);
         assert!(!registry.has(&id("plugin-b")));
     }
 }

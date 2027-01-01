@@ -54,14 +54,26 @@ fn one_collection_is_on_at_a_time_and_what_is_on_by_hand_stays() {
     let mut sheet = sheet();
     write(&mut sheet, vec![(0, 1.)]);
     let boss = collection(1, &[("a", 1.), ("b", 1.), ("speed", 5.), ("gone", 1.)], &["dance"]);
+    assert!(sheet.can_toggle(&boss));
     assert_eq!(switch(&mut sheet, Some(&boss)), [(1, 1.), (3, 5.)], "a is on already, and a member with no value is passed by");
     assert_eq!(active(&sheet), Some(1));
-    assert!(sheet.applies(&boss));
-    assert!(!sheet.applies(&collection(3, &[("gone", 1.)], &["dance"])), "nothing of it is in this release");
+    assert!(sheet.can_toggle(&collection(1, &[], &[])), "an emptied active collection can still be turned off");
+    assert!(!sheet.can_toggle(&collection(3, &[("gone", 1.)], &["dance"])), "nothing of it is in this release");
     let farm = collection(2, &[("b", 1.), ("c", 1.)], &[]);
     assert_eq!(switch(&mut sheet, Some(&farm)), [(3, 0.), (2, 1.)], "b is in both, so it is not turned off and on");
     switch(&mut sheet, None);
     assert_eq!((on(&sheet), active(&sheet)), (values(&[("a", 1.)]), None));
+}
+
+#[test]
+fn only_values_this_release_can_apply_appear_in_a_collection_preview() {
+    let sheet = sheet();
+    let old = collection(1, &[("dance", 1.)], &[]);
+    assert_eq!(sheet.wanted_value(4, &old.mods), None);
+    assert!(!sheet.can_toggle(&old));
+    let changed = collection(1, &[("speed", 12.)], &[]);
+    assert_eq!(sheet.wanted_value(3, &changed.mods), Some(9.));
+    assert!(sheet.can_toggle(&changed));
 }
 
 #[test]

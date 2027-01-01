@@ -103,10 +103,10 @@ fn header(docks: &Entity<Docks>, spec: &'static Spec, full: bool, tweaks: Option
         .child(div().flex_1())
         .children(tweaks.map(|tweaks| cog(docks, spec, tweaks, cx)))
         .children(fill)
-        .child(
-            header_button("close", t(cx, key::CLOSE), Icon::Close, cx)
-                .on_press(move |_, _, cx| hide.update(cx, |docks, cx| docks.hide(spec, cx))),
-        )
+        .when(!spec.bare, |header| {
+            let close = header_button("close", t(cx, key::CLOSE), Icon::Close, cx);
+            header.child(close.on_press(move |_, _, cx| hide.update(cx, |docks, cx| docks.hide(spec, cx))))
+        })
 }
 
 /// The corner that sizes the dock. Occluding, it keeps its press from a body that moves the dock.
@@ -170,6 +170,7 @@ pub fn toggles(docks: &Entity<Docks>, cx: &App, usable: impl Fn(&Spec) -> bool) 
         .specs
         .iter()
         .copied()
+        .filter(|spec| !spec.bare)
         .map(|spec| {
             let (usable, shown) = (usable(spec), state.is_shown(spec));
             let (docks, place) = (docks.clone(), docks.clone());

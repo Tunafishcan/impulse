@@ -1,11 +1,10 @@
-//! HELP: its dialog, the tour runner's buttons, the tours' and the answers' texts.
+//! HELP: its dialog, the tour runner's buttons, the tours' texts.
 
 use i18n::Key;
 
 pub const HELP: Key = Key("help");
 pub const HELP_FILTER: Key = Key("help-filter");
 pub const HELP_TOUR: Key = Key("help-tour");
-pub const HELP_START: Key = Key("help-start");
 pub const HELP_NO_MATCH: Key = Key("help-no-match");
 pub const TOUR_NEXT: Key = Key("tour-next");
 pub const TOUR_DONE: Key = Key("tour-done");
@@ -28,17 +27,10 @@ pub const TOUR_ONBOARDING_HELP: Key = Key("tour-onboarding-help");
 pub const TOUR_MAP: Key = Key("tour-map-title");
 pub const TOUR_MAP_VIEW: Key = Key("tour-map-view");
 pub const TOUR_MAP_MENUS: Key = Key("tour-map-menus");
+pub const TOUR_MAP_PINS: Key = Key("tour-map-pins");
+pub const TOUR_MAP_PINS_ON: Key = Key("tour-map-pins-on");
 pub const TOUR_MAP_LAYERS: Key = Key("tour-map-layers");
 pub const TOUR_MAP_MORE: Key = Key("tour-map-more");
 pub const TOUR_MAP_PIN_HERE: Key = Key("tour-map-pin-here");
 pub const TOUR_MAP_PACKS: Key = Key("tour-map-packs");
 pub const TOUR_MAP_AGAIN: Key = Key("tour-map-again");
-pub const ANSWER_MISSING_GAME: Key = Key("answer-missing-game-title");
-pub const ANSWER_MISSING_GAME_BODY: Key = Key("answer-missing-game-body");
-pub const ANSWER_MISSING_GAME_KEYWORDS: Key = Key("answer-missing-game-keywords");
-pub const ANSWER_HOTKEYS: Key = Key("answer-hotkeys-title");
-pub const ANSWER_HOTKEYS_BODY: Key = Key("answer-hotkeys-body");
-pub const ANSWER_HOTKEYS_KEYWORDS: Key = Key("answer-hotkeys-keywords");
-pub const ANSWER_OVERLAY: Key = Key("answer-overlay-title");
-pub const ANSWER_OVERLAY_BODY: Key = Key("answer-overlay-body");
-pub const ANSWER_OVERLAY_KEYWORDS: Key = Key("answer-overlay-keywords");

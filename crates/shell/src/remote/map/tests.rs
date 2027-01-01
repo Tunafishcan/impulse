@@ -16,6 +16,8 @@ fn map() -> Rc<Map> {
         regions: Vec::new(),
         labels: Vec::new(),
         frame: None,
+        places: model::Places::Trainer,
+        tied_to: None,
         teleport: false,
         unfinished: false,
     })
@@ -41,7 +43,7 @@ impl Published {
             Rc::get_mut(&mut source).unwrap().tile_sets.push(model::TileSet {
                 id: id.into(),
                 name: model::Text::Plain(id.into()),
-                tiles: model::Tiles { template: String::new(), flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None },
+                tiles: model::Tiles { template: None, flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None },
             });
         }
         make(1, content(&source, &saved), None)

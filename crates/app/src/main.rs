@@ -1,7 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod host;
-mod plugins;
 
 use std::{
     env,
@@ -12,36 +11,22 @@ use std::{
 };
 
 use client::{
-    Capabilities, Registry,
+    Registry,
     engines::{Built, Engines, Slot},
-    library::GameId,
     storage::{self, Paths},
 };
 use gpui_kit::{App, AppContext as _, TitlebarOptions, WindowOptions, px, size};
-use model::SourceId;
+use model::{Capabilities, SourceId};
 use overlay::Overlay;
-use shell::{CloudSync, Elevation, Pending, Provided, Root};
+use shell::{CloudSync, Elevation, Provided, Root};
 use tables::Tables;
 use wand::Wand;
 
-use self::{host::Hosted, plugins::Host};
-
-/// A restart as administrator names the game to launch: `--launch <game id>`.
-const LAUNCH: &str = "--launch";
+use host::Hosted;
 
 /// Without the hosted game's own, which may hold any flag.
 fn own_args() -> impl Iterator<Item = OsString> {
     env::args_os().skip(1).take_while(|arg| arg != host::GAME)
-}
-
-/// The game a start continues, by the flag that names it.
-fn launched() -> Option<Pending> {
-    let game = |flag| {
-        let mut args = own_args();
-        args.find(|arg| arg == flag)?;
-        GameId::parse(args.next()?.to_str()?)
-    };
-    game(LAUNCH).map(Pending::Game).or_else(|| game(host::BESIDE).map(Pending::UnderWay))
 }
 
 fn main() {
@@ -85,8 +70,8 @@ fn main() {
     let beside = env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)).unwrap_or_default();
     let provided =
         Provided { serve: serve(), elevation, cloud, engines, prefs, overlay: Arc::new(Overlay::new(&beside, paths.overlay_dll())) };
-    let store = ::plugins::Store::new(paths.plugins(), paths.plugin_lock(), paths.plugin_cache());
-    let plugins = Arc::new(client::plugins::Plugins::new(Arc::new(Host(store)), registry.clone()));
+    let store = plugins::Store::new(paths.plugins(), paths.plugin_lock(), paths.plugin_cache());
+    let plugins = Arc::new(client::plugins::Plugins::new(Arc::new(store), registry.clone()));
     plugins.start();
     // Read here so `shell::init` does no disk I/O.
     let fonts = client::locales::fonts(&paths.locales());
@@ -125,12 +110,14 @@ fn remove(removal: updater::Removal) {
 
 /// The title bar marks it; a restart as administrator carries the game whose launch it continues.
 fn elevation(hosted: Option<Hosted>, paths: &Paths) -> Elevation {
+    // Taken by a start beside the game too, or a later one would go by it.
+    let intent = host::handed_over(&paths.launch());
     Elevation {
         elevated: agent::elevated(),
-        resume: launched(),
-        hosted: hosted.map(|hosted| shell::Hosted { exe: hosted.exe.clone(), start: Box::new(|cx| hosted.start(cx)) }),
+        resume: host::pending(own_args()),
+        hosted: hosted.map(|hosted| shell::Hosted { exe: hosted.exe.clone(), intent, start: Box::new(|cx| hosted.start(cx)) }),
         hand_over: own_args().any(|arg| arg == host::LIBRARY).then(|| host::hand_over(paths.launch())),
-        restart: |game| updater::restart_elevated(&env::current_exe()?, &[LAUNCH, game.as_str()]),
+        restart: |game, intent| updater::restart_elevated(&env::current_exe()?, &[host::LAUNCH, &host::play(game, intent)]),
     }
 }
 

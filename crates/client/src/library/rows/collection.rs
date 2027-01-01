@@ -55,7 +55,7 @@ pub(super) fn split(
     for matched in found.matches {
         let key = title(records[&matched.record]);
         let index = *at.entry(key).or_insert_with(|| {
-            rows.push((base.member(key), Found { install: found.install.clone(), matches: Vec::new() }));
+            rows.push((base.member(key), Found { install: found.install.clone(), matches: Vec::new(), unread: None }));
             rows.len() - 1
         });
         rows[index].1.matches.push(matched);

@@ -10,6 +10,17 @@
 vendor/** linguist-vendored
 *.ftl linguist-detectable=false
 
+# Written by tests and tools (`IMPULSE_BLESS=1`, `pnpm demo-theme`): folded in GitHub's diffs.
+*.generated.* linguist-generated
+android/app/src/main/res/values*/strings.xml linguist-generated
+crates/app/assets/logo.svg linguist-generated
+locales/en.lock linguist-generated
+web/panel/demo/fonts.css linguist-generated
+web/panel/demo/themes.json linguist-generated
+web/panel/src/api.ts linguist-generated
+web/panel/src/app/ui/beat.ts linguist-generated
+web/panel/src/map/renderer/art.ts linguist-generated
+
 # cmd can miss a label in a batch file with LF endings.
 *.bat text eol=crlf
 *.jar binary

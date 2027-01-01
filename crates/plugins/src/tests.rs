@@ -86,7 +86,7 @@ fn a_real_guest_serves_a_map_that_passes_the_import() {
         panic!("cached none, then fresh")
     };
     assert_eq!(map.tile_sets.iter().map(|set| set.id.as_str()).collect::<Vec<_>>(), ["sat", "drawn"]);
-    assert_eq!(map.tile_sets[0].tiles.template, "plugin-test-guest://tiles.example.com/sat/{z}/{x}/{y}.jpg");
+    assert_eq!(map.tile_sets[0].tiles.template.as_deref().unwrap(), "plugin-test-guest://tiles.example.com/sat/{z}/{x}/{y}.jpg");
     let (p1, p2, p3) = (&map.pins[0], &map.pins[1], &map.pins[2]);
     assert!(
         p1.description.contains("[the gate](pin:p2)") && p1.description.contains("(https://wiki.example.com/p1)"),

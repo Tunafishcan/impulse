@@ -226,37 +226,14 @@ mod tests {
     use std::{path::PathBuf, rc::Rc};
 
     use client::{map::state::Layers, storage::Paths};
-    use model::{Category, Group, Map, Pin, Point, Text, TileSet, Tiles};
 
     use super::*;
+    use crate::map::fixture::{blank, pin};
 
     #[test]
     fn the_nearest_pins_come_closest_first() {
-        let pin = |x: f64| Pin {
-            id: String::new(),
-            at: Point { x, y: 0.5 },
-            name: String::new(),
-            description: String::new(),
-            group: (0, 0),
-            image: None,
-            video: None,
-            position: None,
-            level: None,
-        };
-        let tiles = Tiles { template: String::new(), flipped: false, size: 256, min_zoom: 0, max_zoom: 0, bounds: None };
-        let pins = [0.5, 0.9, 0.52, 0.3, 0.45, 0.6, 0.51].map(pin).into();
-        let groups = vec![Group { id: String::new(), name: String::new(), icon: None }];
-        let map = Map {
-            tile_sets: vec![TileSet { id: String::new(), name: Text::Plain(String::new()), tiles }],
-            background: 0,
-            categories: vec![Category { id: String::new(), name: String::new(), color: 0, shown: true, groups }],
-            pins,
-            regions: Vec::new(),
-            labels: Vec::new(),
-            frame: None,
-            teleport: false,
-            unfinished: false,
-        };
+        let pins = [0.5, 0.9, 0.52, 0.3, 0.45, 0.6, 0.51].map(|x| pin(x, 0.5)).into();
+        let map = Map { pins, ..blank() };
         let mut board = Board::new(Paths::new(""), PathBuf::new());
         board.layers = Rc::new(Layers::new(&map, &board.saved));
         board.map = Load::Ready(Rc::new(map));

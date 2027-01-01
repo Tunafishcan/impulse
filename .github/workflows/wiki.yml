@@ -1,0 +1,50 @@
+name: Wiki
+
+# `docs/wiki` is the wiki's source: an edit made on GitHub's wiki itself is overwritten here.
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - 'docs/wiki/**'
+      - 'crates/wiki/**'
+      - 'locales/languages.json'
+      - '.github/workflows/wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: master
+          path: impulse
+      # Cargo reads the whole workspace, which reaches both siblings.
+      - uses: ./impulse/.github/actions/tweak-ui
+        with:
+          token: ${{ secrets.TWEAK_UI_TOKEN || github.token }}
+      - uses: ./impulse/.github/actions/impulse-overlay
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository }}.wiki
+          path: wiki
+      - name: Publish the pages
+        run: |
+          git -C wiki rm -rq --ignore-unmatch .
+          cd impulse
+          cargo run --quiet -p wiki --example publish -- ../wiki
+          cp -r docs/wiki/images ../wiki
+          cd ../wiki
+          git add -A
+          git diff --cached --quiet && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "Publish docs/wiki from ${GITHUB_SHA::7}"
+          git push -q

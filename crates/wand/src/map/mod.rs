@@ -154,7 +154,7 @@ mod tests {
         disk::write_json(&path, &stored).unwrap();
         let Cached { map, stamp, locale, .. } = cached(dir, "wNYf6cFhpk").unwrap();
         assert_eq!(
-            (stamp.as_deref(), map.tile_sets[0].tiles.template.as_str()),
+            (stamp.as_deref(), map.tile_sets[0].tiles.template.as_deref().unwrap()),
             (Some("2026-01-01T00:00:00Z"), "https://cdn.example/{z}/{x}/{y}")
         );
         assert_eq!(locale, "fr-FR");

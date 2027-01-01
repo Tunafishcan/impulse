@@ -26,7 +26,6 @@ const t = useT();
             variant="outline"
             :tone="toneOf(color)"
             :icon="glyphOf(icon)"
-            :solid="false"
             :pressed="chosen === id"
             @click="chosen = chosen === id ? null : id">
             {{ name }}

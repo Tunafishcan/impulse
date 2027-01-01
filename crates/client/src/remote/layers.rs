@@ -84,9 +84,9 @@ impl Devices {
         view
     }
 
-    /// Only the published map and its tile sets can supply keys, never the socket.
-    pub fn save_layer(devices: &mut Stored<Self>, device: u32, id: &Ref, change: LayerChange) {
-        let Some(at) = devices.list.iter().position(|d| d.id == device) else { return };
+    /// Only the published map supplies keys. A failed save leaves the preview in memory for retry.
+    pub fn save_layer(devices: &mut Stored<Self>, device: u32, id: &Ref, change: LayerChange) -> bool {
+        let Some(at) = devices.list.iter().position(|d| d.id == device) else { return false };
         let saved = &devices.list[at].choices;
         if matches!(change, LayerChange::Style(_)) {
             let key = map_key(id);
@@ -98,6 +98,7 @@ impl Devices {
             devices.get_mut().list[at].choices.set_switch(change);
         }
         devices.flush();
+        !devices.unsaved()
     }
 }
 
@@ -155,10 +156,10 @@ mod tests {
         let bay = id("bay");
         let style = LayerChange::Style("snow".into());
         std::fs::create_dir_all(&file).unwrap();
-        Devices::save_layer(&mut devices, 0, &bay, style.clone());
-        assert!(devices.unsaved());
+        assert!(!Devices::save_layer(&mut devices, 0, &bay, style.clone()));
+        assert_eq!(devices.map_view(0, &bay, &map()).tile_set.as_deref(), Some("snow"));
         std::fs::remove_dir(&file).unwrap();
-        Devices::save_layer(&mut devices, 0, &bay, style);
+        assert!(Devices::save_layer(&mut devices, 0, &bay, style));
         let reopened = Stored::<Devices>::load(file);
         assert_eq!(reopened.map_view(0, &bay, &map()).tile_set.as_deref(), Some("snow"));
     }

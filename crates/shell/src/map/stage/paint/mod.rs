@@ -2,6 +2,7 @@
 
 mod buffer;
 mod compare;
+mod grid;
 mod ground;
 mod label;
 mod marker;
@@ -14,13 +15,14 @@ use std::{ops::RangeInclusive, rc::Rc};
 
 use client::map::{geometry::extent, heading::Bearing, player::Shape, state::Saved};
 use gpui_kit::{
-    App, Bounds, ContentMask, Context, DispatchPhase, Hitbox, Hsla, MouseMoveEvent, MouseUpEvent, Pixels, TransformationMatrix, Window,
-    point, px, radians, rgb, size,
+    App, Bounds, ContentMask, Context, DispatchPhase, Hitbox, MouseMoveEvent, MouseUpEvent, Pixels, TransformationMatrix, Window, point,
+    px, radians, rgb, size,
 };
 use model::{Map, Point, Tiles};
 
 pub(super) use buffer::Snapshot;
 use buffer::{Batch, Frame};
+pub(super) use label::number;
 use label::{LabelStyle, text};
 pub(super) use marks::drawn_at;
 pub(super) use region::visible_regions;
@@ -36,12 +38,15 @@ use crate::{
     map::{
         board::{Changed, Marks, Pinned, Place},
         markers::{GROUP_RADIUS, Look, SIZE},
+        player::glyph,
     },
     ui::assets::Icon,
 };
 
-const PLAYER: f32 = 34.;
+pub(super) const PLAYER: f32 = 34.;
 pub(super) const CONE: f32 = 96.;
+// Metres across the view of a grid as it opens.
+const HOME: f64 = 400.;
 // The way the player last went, while they stand.
 const STALE: f32 = 0.4;
 // Place names come at each map's own sizes, kept readable: off the type scale.
@@ -91,11 +96,15 @@ impl Stage {
         let end = self.rest(camera, player.filter(|_| self.follow).map(|player| player.at), pyramid);
         // The minimap only zooms.
         if self.live.is_none() {
+            self.point_told(&hitbox, window);
             self.follow_mouse(hitbox, window, cx);
         }
 
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            self.paint_tiles(pyramid, &camera, &end, window, cx);
+            match pyramid.template {
+                Some(_) => self.paint_tiles(pyramid, &camera, &end, window, cx),
+                None => self.paint_grid(&map, &camera, window),
+            }
             let zoom = camera.zoom(self.tile);
             self.paint_regions(&map, prefs, &camera, zoom, window);
             // The minimap of a tracked pin shows it alone.
@@ -110,7 +119,10 @@ impl Stage {
             if prefs.look.labels {
                 self.paint_labels(&map, &camera, zoom, paint_look, window, cx);
             }
-            self.paint_player(&camera, paint_look, window, cx);
+            match self.tie {
+                Some(_) => self.paint_told(&map, pyramid, &camera, paint_look, window, cx),
+                None => self.paint_player(&camera, 1., paint_look, window, cx),
+            }
         });
     }
 
@@ -146,11 +158,11 @@ impl Stage {
         let mut snapshot =
             Snapshot::get(self.shown.snapshot.take(), map, &shot.marks, self.board.read(cx), look.palette, window.scale_factor());
         let markers = self.markers(map, &camera, Some(&snapshot), cx);
-        let mut gpu = snapshot.prepare(self, camera, &shot.marks, cx);
+        let mut gpu = snapshot.prepare(self, map, camera, &shot.marks, cx);
         let mut frame = Frame { bounds: self.bounds, area: self.size(), camera, palette: look.palette, window, declined: false };
         self.paint_pins(shot, &markers, gpu.as_deref_mut(), &mut frame, cx);
         let moving = self.moving(&camera);
-        self.paint_marks(&shot.marks, shot.mark.as_ref(), moving.as_ref(), gpu, &mut frame, cx);
+        self.paint_marks(shot, moving.as_ref(), gpu, &mut frame, cx);
         if frame.declined {
             snapshot.decline();
         }
@@ -159,8 +171,8 @@ impl Stage {
             self.paint_changes(shot, changed, moving.as_ref(), &camera, window, cx);
         }
         let pins = markers.iter().filter(|marker| marker.count == 1).filter_map(|marker| Some((marker.at, map.pins[marker.pin].position?)));
-        let marks = shot.marks.order(shot.mark.as_deref());
-        let marks = marks.filter_map(|mark| Some((drawn_at(mark, moving.as_ref()), mark.position?)));
+        let marks = shot.marks.order(map, shot.mark.as_deref());
+        let marks = marks.filter_map(|mark| Some((drawn_at(map, mark, moving.as_ref()), mark.position_on(map)?)));
         self.paint_rises(map, pins.chain(marks), &camera, look, window, cx);
     }
 
@@ -197,7 +209,7 @@ impl Stage {
     fn follow_mouse(&self, hitbox: Hitbox, window: &mut Window, cx: &mut Context<Self>) {
         let view = cx.entity();
         window.on_mouse_event({
-            let view = view.clone();
+            let (view, hitbox) = (view.clone(), hitbox.clone());
             move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble {
                     let over = hitbox.is_hovered(window);
@@ -205,9 +217,10 @@ impl Stage {
                 }
             }
         });
-        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble {
-                view.update(cx, |stage, cx| stage.released(event, cx));
+                let over = hitbox.is_hovered(window);
+                view.update(cx, |stage, cx| stage.released(event, over, cx));
             }
         });
     }
@@ -278,24 +291,21 @@ impl Stage {
     }
 
     /// The player's marker, and the way they head where the marker has a cone.
-    fn paint_player(&self, camera: &Camera, look: &PaintLook, window: &mut Window, cx: &App) {
+    pub(super) fn paint_player(&self, camera: &Camera, ink: f32, look: &PaintLook, window: &mut Window, cx: &App) {
         let Some(Walk { at, bearing }) = self.player else { return };
         let (center, scale) = (place(self.bounds.origin, camera.to_view(at, self.size())), window.scale_factor());
-        let (marker, color) = look.player;
+        let (marker, color) = (look.player.0, look.player.1.opacity(ink));
         // On the view, the way the player heads; the icons point up.
         let heading = bearing.map(|Bearing { angle, fresh }| ((angle + camera.angle()) as f32, fresh));
         let turn = |angle: f32| turned_about(center, scale, angle);
         if let (Some(length), Some((angle, fresh))) = (marker.cone.length(), heading) {
-            let color = Hsla { a: if fresh { 1. } else { STALE }, ..color };
+            let color = color.opacity(if fresh { 1. } else { STALE });
             let cone = disc(center, CONE * marker.size.scale() * length);
             let _ = window.paint_svg(cone, Icon::Heading.path().into(), None, turn(angle), color, cx);
         }
-        let (icon, angle) = match marker.shape {
-            Shape::Crosshair => (Icon::Player, 0.),
-            Shape::Arrow => (Icon::PlayerArrow, heading.map_or(0., |(angle, _)| angle)),
-            Shape::Dot => (Icon::PlayerDot, 0.),
-        };
-        let _ = window.paint_svg(disc(center, PLAYER * marker.size.scale()), icon.path().into(), None, turn(angle), color, cx);
+        let angle = heading.filter(|_| marker.shape == Shape::Arrow).map_or(0., |(angle, _)| angle);
+        let _ =
+            window.paint_svg(disc(center, PLAYER * marker.size.scale()), glyph(marker.shape).path().into(), None, turn(angle), color, cx);
     }
 
     pub(super) fn markers(&mut self, map: &Map, camera: &Camera, snapshot: Option<&Snapshot>, cx: &App) -> Rc<Vec<pins::Marker>> {
@@ -365,11 +375,15 @@ pub(super) fn off_stage((x, y): Pixel, area: Pixel) -> bool {
     x < -SIZE.0 || y < -GROUP_RADIUS || x > area.0 + SIZE.0 || y > area.1 + SIZE.1 * Look::Selected.scale()
 }
 
-/// What the tiles cover, else the pins, whole with room around them; the middle of the plane for a map without either.
+/// What the tiles cover, else the pins, whole with room around them; the middle of the plane for a map without either,
+/// close by on a grid: the player began there.
 fn home(map: &Map, pyramid: &Tiles, area: Pixel, spans: &RangeInclusive<f64>) -> Camera {
     match pyramid.bounds.map(|[low, high]| (low, high)).or_else(|| extent(map.pins.iter().map(|pin| pin.at))) {
         Some((low, high)) => Camera::fit(low, high, (area.0 * 0.9, area.1 * 0.9), spans),
-        None => Camera::new(Point { x: 0.5, y: 0.5 }, spans.start() * 2., 0.),
+        None => {
+            let span = if pyramid.template.is_some() { spans.start() * 2. } else { area.0 / grid::metres(map, HOME) };
+            Camera::new(Point { x: 0.5, y: 0.5 }, span, 0.)
+        }
     }
 }
 
@@ -379,12 +393,12 @@ pub(super) fn turned_about(center: gpui_kit::Point<Pixels>, scale: f32, angle: f
 }
 
 /// A view pixel as a window point, the stage at `origin`.
-fn place(origin: gpui_kit::Point<Pixels>, (x, y): Pixel) -> gpui_kit::Point<Pixels> {
+pub(super) fn place(origin: gpui_kit::Point<Pixels>, (x, y): Pixel) -> gpui_kit::Point<Pixels> {
     origin + point(px(x as f32), px(y as f32))
 }
 
 /// A square of `side` about `center`.
-fn disc(center: gpui_kit::Point<Pixels>, side: f32) -> Bounds<Pixels> {
+pub(super) fn disc(center: gpui_kit::Point<Pixels>, side: f32) -> Bounds<Pixels> {
     Bounds::new(center - point(px(side / 2.), px(side / 2.)), size(px(side), px(side)))
 }
 

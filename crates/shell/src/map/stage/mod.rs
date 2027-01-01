@@ -10,6 +10,7 @@ mod paint;
 mod pins;
 mod player;
 mod spot;
+mod tie;
 mod tiles;
 
 use std::{ops::RangeInclusive, path::PathBuf, rc::Rc, sync::Arc, time::Instant};
@@ -30,6 +31,7 @@ use super::{
     markers::{self, Images, MarkerPalette},
     more::More,
     player::PlayerMarker,
+    tie::{Tie, TieEvent},
 };
 use crate::{
     Load,
@@ -64,6 +66,8 @@ struct Shown {
     chip: Option<usize>,
     hovered_region: Option<usize>,
     hovered_mark: Option<Rc<str>>,
+    // The cursor is on what the user moves to say where they stand.
+    hovers_told: bool,
     // Where a right click opened its menu.
     target: Option<spot::Target>,
     // The minimap's Nearby pin and its index, found once per pin.
@@ -97,12 +101,11 @@ pub(super) struct PaintLook {
 impl PaintLook {
     fn of(cx: &App) -> Self {
         let tk = tokens(cx);
-        let player = PlayerMarker::get(cx);
         Self {
             accent: tk.color.accent.base,
             shadow: Hsla { a: 0.9, ..if tk.dark { tk.stage.base } else { tk.color.text_1 } },
             count_size: tk.text(tk.character.of_text(Text::Meta).size),
-            player: (player, player.color.map_or(tk.color.accent.base, |color| rgb(color).into())),
+            player: (PlayerMarker::get(cx), PlayerMarker::ink(cx)),
             font: Font { weight: FontWeight::BOLD, ..tk.ui_font() },
             palette: MarkerPalette::of(cx),
         }
@@ -141,8 +144,12 @@ pub struct Stage {
     menu: Menu,
     // The `⋯` menu's body; the minimap has none.
     more: Option<Entity<More>>,
+    // What the user ties the map by; the minimap has none.
+    tie: Option<Entity<Tie>>,
     // What stands beside the readout, given from above (the sync's state); the minimap has none.
     beside: Option<AnyView>,
+    // The game's camera's state, first beside the readout; given from above too.
+    sign: Option<AnyView>,
     // In the HUD's dock, where `beside` leads nowhere.
     docked: bool,
     // THIS SPOT offers no other download meanwhile; the download's view tells it.
@@ -163,10 +170,22 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(board: Entity<Board>, tile_dir: PathBuf, more: Entity<More>, beside: AnyView, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        board: Entity<Board>,
+        tile_dir: PathBuf,
+        more: Entity<More>,
+        tie: Entity<Tie>,
+        beside: AnyView,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let stage = cx.weak_entity();
         more.update(cx, |more, _| more.set_stage(stage));
-        Self { more: Some(more), beside: Some(beside), ..Self::with(board, tile_dir, None, cx) }
+        cx.subscribe(&tie, |stage, _, event: &TieEvent, cx| match event {
+            TieEvent::Lifted(cursor) => stage.lift(*cursor, cx),
+            TieEvent::Marked => stage.keep_told(cx),
+        })
+        .detach();
+        Self { more: Some(more), tie: Some(tie), beside: Some(beside), ..Self::with(board, tile_dir, None, cx) }
     }
 
     pub fn mini(live: Entity<LiveMap>, cx: &mut Context<Self>) -> Self {
@@ -215,7 +234,9 @@ impl Stage {
             drag: None,
             menu: Menu::Closed,
             more: None,
+            tie: None,
             beside: None,
+            sign: None,
             docked: false,
             transferring: false,
             spot_at: Bounds::default(),
@@ -227,6 +248,11 @@ impl Stage {
             _chip: Task::ready(()),
             _step: Task::ready(()),
         }
+    }
+
+    pub(super) fn set_sign(&mut self, sign: AnyView, cx: &mut Context<Self>) {
+        self.sign = Some(sign);
+        cx.notify();
     }
 
     fn board_changed(&mut self, board: Entity<Board>, cx: &mut Context<Self>) {
@@ -247,7 +273,7 @@ impl Stage {
         }
         match event {
             BoardEvent::Installed { first, retiled } => self.installed(*first, *retiled, board.read(cx)),
-            BoardEvent::Moved { .. } => {
+            BoardEvent::Moved { .. } | BoardEvent::Turned => {
                 self.followed(board.read(cx));
                 cx.notify();
             }
@@ -276,6 +302,9 @@ impl Stage {
             | BoardEvent::Track(_)
             | BoardEvent::TrackNext
             | BoardEvent::Relisted
+            | BoardEvent::Begun { .. }
+            | BoardEvent::Sighted
+            | BoardEvent::Stood { .. }
             | BoardEvent::Edited => {}
         }
     }
@@ -292,6 +321,10 @@ impl Stage {
         cx.notify();
     }
 
+    pub fn has_focus(&self, window: &Window) -> bool {
+        self.focus.is_focused(window)
+    }
+
     pub fn take_focus(&self, window: &mut Window, cx: &mut App) {
         self.focus.focus(window, cx);
     }
@@ -304,6 +337,7 @@ impl Stage {
     }
 
     pub fn close(&mut self, cx: &mut Context<Self>) {
+        self.shown.target = None;
         (self.drag, self.menu) = (None, Menu::Closed);
         cx.notify();
     }

@@ -2,10 +2,15 @@
 
 use std::{
     fs, io,
+    os::windows::{fs::OpenOptionsExt, io::AsRawHandle},
     path::{Component, Path, PathBuf},
 };
 
 use model::{Install, Origin};
+use windows::Win32::{
+    Foundation::HANDLE,
+    Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FileIdInfo, GetFileInformationByHandleEx},
+};
 
 /// A launcher's start executable as a path inside the install: relative, never a step up, never a URI (Steam's
 /// `steam://open/tools` reads as a plain folder name).
@@ -49,6 +54,31 @@ pub(crate) fn final_path(path: &Path) -> Option<PathBuf> {
         Some(share) => format!(r"\\{share}").into(),
         None => text.strip_prefix(r"\\?\").unwrap_or(text).into(),
     })
+}
+
+/// Links and Wine drive letters may name the same directory. Copies can have identical timestamps.
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
+    match (folder_id(a), folder_id(b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => final_path(a).zip(final_path(b)).is_some_and(|(a, b)| same_path(&a, &b)),
+    }
+}
+
+fn folder_id(path: &Path) -> Option<FILE_ID_INFO> {
+    let folder = fs::File::options().access_mode(0).custom_flags(FILE_FLAG_BACKUP_SEMANTICS.0).open(path).ok()?;
+    let mut id = FILE_ID_INFO::default();
+    // SAFETY: the folder owns the handle; FileIdInfo writes exactly one FILE_ID_INFO.
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(folder.as_raw_handle()),
+            FileIdInfo,
+            std::ptr::from_mut(&mut id).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        )
+    }
+    .ok()?;
+    // A file ID without its volume cannot distinguish two mounts.
+    (id.VolumeSerialNumber != 0 && id.FileId.Identifier != [0; 16]).then_some(id)
 }
 
 pub(crate) fn same_path(a: &Path, b: &Path) -> bool {

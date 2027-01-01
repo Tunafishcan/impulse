@@ -71,6 +71,10 @@ pub struct Marker {
 }
 
 impl Marker {
+    pub fn plain(fill: u32) -> Self {
+        Self { fill, look: Look::Plain, found: false, level: None }
+    }
+
     pub fn ink(&self, palette: MarkerPalette) -> u32 {
         let fill = self.fill;
         if self.look != Look::Selected {
@@ -92,14 +96,7 @@ pub enum Emblem<'a> {
 pub fn marker_svg(marker: Marker, icon: Emblem<'_>, palette: MarkerPalette) -> String {
     let (selected, fill, ink) = (marker.look == Look::Selected, marker.fill, marker.ink(palette));
     let (body, stroke) = if selected { (palette.light, palette.accent) } else { (fill, palette.light) };
-    let mark = match icon {
-        Emblem::Picture => String::new(),
-        Emblem::Glyph(path) => {
-            let at = 12. - GLYPH_SIDE / 2.;
-            format!(r#"<g transform="translate({at} {at}) scale({GLYPH_SIDE})"><path d="{path}" fill="{}"/></g>"#, hex(ink))
-        }
-        Emblem::Default => format!(r#"<circle cx="12" cy="12" r="3.5" fill="{}"/>"#, hex(ink)),
-    };
+    let mark = emblem(icon, ink);
     let level = match marker.level {
         Some(level) => {
             let path = if level == Level::Above { ABOVE } else { BELOW };
@@ -107,7 +104,29 @@ pub fn marker_svg(marker: Marker, icon: Emblem<'_>, palette: MarkerPalette) -> S
         }
         None => String::new(),
     };
-    let check = if marker.found {
+    let check = check(marker.found, palette);
+    let opacity = if marker.found && !selected { FOUND_OPACITY } else { 1. };
+    format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{VIEW_BOX}"><g opacity="{opacity}"><path d="{SHAPE}" fill="none" stroke="{}" stroke-opacity="0.45" stroke-width="3"/><path d="{SHAPE}" fill="{}" stroke="{}" stroke-width="1.5"/>{mark}</g>{level}{check}</svg>"#,
+        hex(palette.dark),
+        hex(body),
+        hex(stroke),
+    )
+}
+
+pub(super) fn emblem(icon: Emblem<'_>, ink: u32) -> String {
+    match icon {
+        Emblem::Picture => String::new(),
+        Emblem::Glyph(path) => {
+            let at = 12. - GLYPH_SIDE / 2.;
+            format!(r#"<g transform="translate({at} {at}) scale({GLYPH_SIDE})"><path d="{path}" fill="{}"/></g>"#, hex(ink))
+        }
+        Emblem::Default => format!(r#"<circle cx="12" cy="12" r="3.5" fill="{}"/>"#, hex(ink)),
+    }
+}
+
+pub(super) fn check(found: bool, palette: MarkerPalette) -> String {
+    if found {
         format!(
             r#"<circle cx="20" cy="4" r="4.6" fill="{}" stroke="{}"/><path d="{TICK}" fill="none" stroke="{}" stroke-width="1.5"/>"#,
             hex(palette.light),
@@ -116,14 +135,7 @@ pub fn marker_svg(marker: Marker, icon: Emblem<'_>, palette: MarkerPalette) -> S
         )
     } else {
         String::new()
-    };
-    let opacity = if marker.found && !selected { FOUND_OPACITY } else { 1. };
-    format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{VIEW_BOX}"><g opacity="{opacity}"><path d="{SHAPE}" fill="none" stroke="{}" stroke-opacity="0.45" stroke-width="3"/><path d="{SHAPE}" fill="{}" stroke="{}" stroke-width="1.5"/>{mark}</g>{level}{check}</svg>"#,
-        hex(palette.dark),
-        hex(body),
-        hex(stroke),
-    )
+    }
 }
 
 pub(super) fn hex(color: u32) -> String {

@@ -89,7 +89,7 @@ impl Owners {
         crash::watch(&runs, cx);
         let maps = cx.new(|cx| Maps::new(registry.clone(), &paths, library.clone(), runs.clone(), trainers.clone(), &sources, cx));
         let resources = cx.new(|cx| Resources::new(registry.clone(), &paths, &sources, maps.clone(), cx));
-        let plugins = cx.new(|cx| Plugins::new(plugins, cx));
+        let plugins = cx.new(|_| Plugins::new(plugins));
         let input = cx.new(|cx| Input::new(&runs, cx));
         let hotkeys = cx.new(|cx| Hotkeys::new(&paths, &library, trainers.clone(), runs.clone(), input.clone(), window, cx));
         let sync = cx.new(|cx| Syncer::new(cloud.store, cloud.account, maps.clone(), hotkeys.clone(), settings.clone(), &paths, cx));

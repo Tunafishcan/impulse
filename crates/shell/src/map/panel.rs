@@ -1,5 +1,5 @@
-//! The open game's map panel on the page: its first map's preview, a click opens the map; without a map, LINK A MAP
-//! while a source has titles.
+//! The open game's map panel on the page: its first map's preview, a click opens the map; without a map, one of the user's
+//! own, and LINK A MAP while a source has titles.
 
 use std::sync::Arc;
 
@@ -17,19 +17,13 @@ use tweak_ui::{
     widgets::{Press, Size, Variant, brackets, button, control, icon, icon_button, panel, panel_inner_radius, rounded_grid, text},
 };
 
-use super::{MapView, Maps};
+use super::{MapView, Maps, own::add_map};
 use crate::{
     library::Library,
     ui::{assets::Icon, key, text::t},
 };
 
 const HEIGHT: f32 = 204.;
-
-/// Whether the page shows the panel: a map, or a title to link.
-pub fn paneled(maps: &Entity<Maps>, cx: &App) -> bool {
-    let maps = maps.read(cx);
-    maps.mapped() || linkable(maps, cx)
-}
 
 /// A source has titles to link the game to, or one has not been fetched yet (the picker asks it).
 pub(super) fn linkable(maps: &Maps, cx: &App) -> bool {
@@ -40,11 +34,11 @@ pub(super) fn linkable(maps: &Maps, cx: &App) -> bool {
 /// The caller gives it a width. `view` is read on a press only: read here, all that moves on the open map would redraw
 /// the page under it.
 pub fn map_panel(view: &Entity<MapView>, maps: &Entity<Maps>, library: &Entity<Library>, game: &Arc<Game>, cx: &App) -> Div {
-    let maps = maps.read(cx);
+    let (model, maps) = (maps, maps.read(cx));
     let offer = maps.offers().first();
     let body = match offer {
         Some(offer) => preview(offer, view, cx).into_any_element(),
-        None => unmapped(view, maps, library, game, cx).into_any_element(),
+        None => unlinked(view, model, library, game, cx).into_any_element(),
     };
     panel(cx).relative().flex().flex_col().child(header(offer, view, cx)).child(body).children(brackets(cx))
 }
@@ -93,9 +87,22 @@ fn preview(offer: &MapOffer, view: &Entity<MapView>, cx: &App) -> impl IntoEleme
     control(preview, Aria::Button, t(cx, key::MAP_OPEN), cx).on_press(opens(view))
 }
 
-fn unmapped(view: &Entity<MapView>, maps: &Maps, library: &Entity<Library>, game: &Arc<Game>, cx: &App) -> Div {
+/// In the place of a map while the game has none: the way to one of the user's own, then `opened` runs.
+pub fn unmapped(maps: &Entity<Maps>, opened: impl Fn(&mut Window, &mut App) + 'static, cx: &App) -> Div {
     let tk = tokens(cx);
-    let link = linkable(maps, cx)
+    let add = button("map-own", t(cx, key::MAP_OWN_ADD), Variant::Outline, Role::Neutral, Size::Sm, cx);
+    v_flex()
+        .p(tk.u(4.))
+        .gap(tk.u(3.5))
+        .items_center()
+        .justify_center()
+        .text_center()
+        .child(text(Text::Label, t(cx, key::MAP_NONE), cx).text_color(tk.color.text_4))
+        .child(add_map(add, maps, opened, cx))
+}
+
+fn unlinked(view: &Entity<MapView>, maps: &Entity<Maps>, library: &Entity<Library>, game: &Arc<Game>, cx: &App) -> Div {
+    let link = linkable(maps.read(cx), cx)
         .then(|| button("map-link", t(cx, key::MAP_LINK), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(links(view, game)));
     // A link whose title has no maps (or whose source left) would otherwise stay for good.
     let unlink = linked(library, cx).then(|| {
@@ -103,16 +110,9 @@ fn unmapped(view: &Entity<MapView>, maps: &Maps, library: &Entity<Library>, game
         button("map-unlink", t(cx, key::MAP_UNLINK), Variant::Outline, Role::Neutral, Size::Sm, cx)
             .on_press(move |_, _, cx| unlink(&library, cx))
     });
-    v_flex()
-        .h(px(HEIGHT))
-        .p(tk.u(4.))
-        .gap(tk.u(3.5))
-        .items_center()
-        .justify_center()
-        .text_center()
-        .child(text(Text::Label, t(cx, key::MAP_NONE), cx).text_color(tk.color.text_4))
-        .children(link)
-        .children(unlink)
+    let view = view.clone();
+    let open = move |window: &mut Window, cx: &mut App| view.update(cx, |map, cx| map.show(window, cx));
+    unmapped(maps, open, cx).h(px(HEIGHT)).children(link).children(unlink)
 }
 
 fn opens(view: &Entity<MapView>) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {

@@ -22,9 +22,8 @@ use tweak_ui::{
 use super::{input::input, key, text::t};
 
 /// Rows shown at once: the field narrows the rest.
-const SHOWN: usize = 50;
+pub const SHOWN: usize = 50;
 
-/// A filter field and the rows it leaves.
 pub struct Filter {
     pub field: Entity<InputState>,
     /// What the caller's ranking left, by index into its own rows.
@@ -66,7 +65,6 @@ impl Filter {
         self.field.read(cx).value().trim().to_lowercase()
     }
 
-    /// Shows `rows`, the first selected.
     pub fn show(&mut self, mut rows: Vec<usize>) {
         rows.truncate(SHOWN);
         self.shown = rows;

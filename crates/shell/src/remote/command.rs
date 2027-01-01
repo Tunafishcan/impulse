@@ -83,7 +83,13 @@ impl Remote {
                 let (game, _) = self.sheet(sheet, cx)?;
                 self.runs.update(cx, |runs, cx| runs.reset(&game, cx));
             }
-            Command::Activate { sheet, collection, on } => self.switch_collection(sheet, collection, on, cx)?,
+            Command::Activate { sheet, collection, on } => {
+                let (game, _) = self.sheet(sheet, cx)?;
+                let run = self.live(&game, cx)?;
+                if !self.runs.update(cx, |runs, cx| runs.switch_collection(run, collection, Some(on), cx)) {
+                    return Err(CHANGED);
+                }
+            }
         }
         Ok(())
     }
@@ -113,17 +119,6 @@ impl Remote {
             }
             runs.start(game, cx);
         });
-        Ok(())
-    }
-
-    fn switch_collection(&mut self, sheet: u32, collection: u32, on: bool, cx: &mut Context<Self>) -> Result<(), Key> {
-        let (game, sheet) = self.sheet(sheet, cx)?;
-        self.trainers.read(cx).trainer_profile(&game).collection(collection).ok_or(CHANGED)?;
-        self.live(&game, cx)?;
-        // Already so: a second tap, or the desktop was first.
-        if sheet.activated().is_some_and(|active| active.collection == collection) != on {
-            self.runs.update(cx, |runs, cx| runs.toggle_collection(&game, collection, cx));
-        }
         Ok(())
     }
 

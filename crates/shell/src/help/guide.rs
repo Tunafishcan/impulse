@@ -3,7 +3,7 @@
 use gpui_kit::{App, Entity, SharedString, Window};
 use tweak_ui::tour::{Fact, Guide, Route, Says};
 
-use super::tours::{self, CATALOG, MAIN, MAP, MODS, NO_CATALOG, NO_MODS, NO_PIN_HERE, NO_REMOTE};
+use super::tours::{self, CATALOG, MAIN, MAP, MODS, NO_CATALOG, NO_MODS, NO_PIN_HERE, NO_REMOTE, PINS};
 use crate::{
     library::Library,
     map::MapView,
@@ -53,6 +53,7 @@ impl Guide for Bridge {
                 self.map.update(cx, |map, cx| map.hide(window, cx));
             }
             MAP => self.map.update(cx, |map, cx| map.make_room(window, cx)),
+            PINS => self.map.update(cx, |map, cx| map.show_pins(window, cx)),
             _ => {}
         }
     }

@@ -62,7 +62,7 @@ impl Maps {
     pub fn snapshot(&self, cx: &App) -> Load<(&model::MapOffer, Content)> {
         let Some(offer) = self.offers.get(self.chosen) else { return Load::Pending };
         let board = self.board.read(cx);
-        if !self.watched || self.held_for != self.game || !board.requested(offer, &self.locale) {
+        if !self.watched || !board.requested(offer, self.game.as_ref(), &self.locale) {
             return Load::Pending;
         }
         match &board.map {

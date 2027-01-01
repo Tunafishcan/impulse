@@ -110,7 +110,7 @@ impl MapIndex {
                     }
                 }
                 PinRef::Mine(pin) => MapPin {
-                    at: point(crate::map::plane(pin.at))?,
+                    at: point(pin.drawn_on(content.map()))?,
                     name: budget.text(&pin.name)?,
                     group: layers.group_of(pin),
                     color: layers.color_of(pin),

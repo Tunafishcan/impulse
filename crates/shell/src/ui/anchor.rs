@@ -19,6 +19,10 @@ pub const HELP: Anchor = Anchor::new("help");
 pub const MAP_VIEW: Anchor = Anchor::new("map-view");
 /// The map sidebar's tree or list.
 pub const MAP_TREE: Anchor = Anchor::new("map-tree");
+/// Opens the panel of the pins in the game.
+pub const MAP_PINS: Anchor = Anchor::new("map-pins");
+/// In that panel, their switch.
+pub const MAP_PINS_ON: Anchor = Anchor::new("map-pins-on");
 pub const MAP_LAYERS: Anchor = Anchor::new("map-layers");
 pub const MAP_MORE: Anchor = Anchor::new("map-more");
 // In `⋯`.

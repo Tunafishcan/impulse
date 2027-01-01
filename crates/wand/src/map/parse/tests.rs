@@ -109,7 +109,7 @@ fn reads_tms_an_archive_of_the_maps_cdn_before_its_fallback_and_another_archive_
     let tiles = |source| parse(&response(source, Value::Null)).unwrap().0.tile_sets.remove(0).tiles;
     let tms = json!({"type": "xyz", "urlTemplate": "https://cdn.example/{z}/{x}/{y}.webp", "scheme": "tms", "tileSize": 512, "minZoom": 1, "maxZoom": 6});
     let want = model::Tiles {
-        template: "https://cdn.example/{z}/{x}/{y}.webp".into(),
+        template: Some("https://cdn.example/{z}/{x}/{y}.webp".into()),
         flipped: true,
         size: 512,
         min_zoom: 1,
@@ -118,12 +118,18 @@ fn reads_tms_an_archive_of_the_maps_cdn_before_its_fallback_and_another_archive_
     };
     assert_eq!(tiles(tms), want);
     let pmtiles = json!({"type": "pmtiles", "url": "https://cdn/map.pmtiles", "minZoom": 0, "maxZoom": 9, "fallback": xyz()});
-    let want =
-        model::Tiles { template: "https://cdn/{z}/{y}/{x}.webp".into(), flipped: false, size: 256, min_zoom: 1, max_zoom: 8, bounds: None };
+    let want = model::Tiles {
+        template: Some("https://cdn/{z}/{y}/{x}.webp".into()),
+        flipped: false,
+        size: 256,
+        min_zoom: 1,
+        max_zoom: 8,
+        bounds: None,
+    };
     assert_eq!(tiles(pmtiles), want);
     let uuid = "00000000-0000-4000-8000-000000000001";
     let url = format!("https://maps-cdn.wemod.com/maps/{uuid}/map.pmtiles");
-    let template = format!("wand:pmtiles/{uuid}/{{z}}/{{x}}/{{y}}");
+    let template = Some(format!("wand:pmtiles/{uuid}/{{z}}/{{x}}/{{y}}"));
     let want = model::Tiles { template, flipped: false, size: 256, min_zoom: 0, max_zoom: 7, bounds: None };
     let archive = json!({"type": "pmtiles", "url": url, "minZoom": 0, "maxZoom": 7, "fallback": {"type": "xyz", "urlTemplate": 123}});
     assert_eq!(tiles(archive), want);
@@ -131,7 +137,7 @@ fn reads_tms_an_archive_of_the_maps_cdn_before_its_fallback_and_another_archive_
     let archive = json!({"type": "pmtiles", "url": url, "minZoom": 0, "maxZoom": 7, "fallback": xyz()});
     assert_eq!(tiles(archive), want);
     let unstated = json!({"type": "pmtiles", "url": url, "fallback": xyz()});
-    assert_eq!(tiles(unstated).template, "https://cdn/{z}/{y}/{x}.webp");
+    assert_eq!(tiles(unstated).template.unwrap(), "https://cdn/{z}/{y}/{x}.webp");
     let deep = json!({"type": "xyz", "urlTemplate": "https://cdn.example/u", "tileSize": 0, "minZoom": 40, "maxZoom": 60});
     let deep = tiles(deep);
     assert_eq!((deep.size, deep.min_zoom, deep.max_zoom), (256, model::Tiles::MAX_ZOOM, model::Tiles::MAX_ZOOM));

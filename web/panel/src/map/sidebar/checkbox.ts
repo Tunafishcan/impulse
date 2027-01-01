@@ -1,4 +1,3 @@
-/** A checkbox uses aria-checked: the kit fills a pressed button's glyph, including the check. */
 export function checkbox(checked: boolean | 'mixed') {
     return {
         role: 'checkbox',

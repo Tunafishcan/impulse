@@ -9,6 +9,7 @@ use gpui_kit::App;
 use i18n::Key;
 use model::Launch;
 
+use super::Presence;
 use crate::{run::Runs, ui::key};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -66,7 +67,10 @@ impl Runs {
             Denied::Incompatible => Blocked::Incompatible,
             Denied::MustStartFirst => Blocked::MustStartFirst,
         })?;
-        if self.seen(&game.id) == Some(None) {
+        if sheet.plan.launch == Launch::Required && self.playing.is_some() {
+            return Err(Blocked::MustStartFirst);
+        }
+        if *self.seen(&game.id) == Presence::Absent {
             return Err(Blocked::NotRunning);
         }
         Ok(sheet)

@@ -3,6 +3,7 @@
 
 mod gear;
 mod live;
+mod map;
 mod minimap;
 mod mods;
 mod nearby;
@@ -11,9 +12,9 @@ mod toasts;
 mod track;
 mod view;
 
-use std::time::Duration;
+use std::{rc::Rc, time::Duration};
 
-use client::{bindings::Global, storage::Paths};
+use client::{bindings::Global, library::GameId, storage::Paths};
 use gpui_kit::{App, Context, Entity, EventEmitter, FocusHandle, KeyBinding, Window, actions, prelude::*};
 use tweak_ui::{
     Role,
@@ -25,18 +26,20 @@ use mods::Mods;
 
 use super::{
     Layer, Pressed,
-    cards::{nearby::NearbyToast, notes::Notes, track::TrackStrip},
+    camera::GameCamera,
+    cards::{keys::KeysBar, nearby::NearbyToast, notes::Notes, track::TrackStrip},
     docks::{Docks, Tweaks},
     glance::Glance,
     in_game::InGame,
     layout::{DOCKS, MAP_DOCK, MINIMAP, MODS, MODS_DOCK, NEARBY, TOASTS, TOASTS_DOCK, TRACKING},
     warning::{Closed, Warning},
+    world::WorldPins,
 };
 use crate::{
     cheats::{CheatList, EditorClosed},
     hotkeys::Hotkeys,
     library::{GamePicker, Library, LibraryEvent},
-    map::{MapView, Maps, MapsEvent, Minimap, Spot},
+    map::{MapView, Maps, MapsEvent, Minimap, PinSlots, Spot},
     run::{Ask, AskClosed, RunEvent, Runs},
     settings::Settings,
     trainer::Trainers,
@@ -96,6 +99,7 @@ pub struct Hud {
     minimap: Entity<Minimap>,
     nearby: Entity<NearbyToast>,
     track: Entity<TrackStrip>,
+    keys: Entity<KeysBar>,
     // The HUD window over the game while Impulse is behind it.
     _glance: Entity<Glance>,
     // PIN HERE's shots hide its layers.
@@ -107,6 +111,7 @@ pub struct Hud {
     // SHOW ON MAP's pin, until the map shows it in its dock.
     on_map: Option<Spot>,
     over: bool,
+    peeking: bool,
     focus: FocusHandle,
 }
 
@@ -118,12 +123,21 @@ impl Hud {
         let docks = cx.new(|_| Docks::load(paths, &DOCKS));
         let live_map = maps.read(cx).live_map().clone();
         let notes = cx.new(|cx| Notes::new(&layer, &docks, &TOASTS_DOCK, &maps, &runs, &settings, cx));
-        let glance = cx.new(|cx| Glance::new(&layer, in_game.clone(), docks.clone(), maps.clone(), notes, &settings, cx));
+        let game_camera = cx.new(|cx| GameCamera::new(&layer, (&runs, &trainers), &notes, paths, cx));
+        let world = cx.new(|cx| WorldPins::new(&layer, &maps, (&runs, &trainers), &settings, &game_camera, &notes, cx));
+        let glance = cx.new(|cx| Glance::new(&layer, docks.clone(), maps.clone(), notes, &world, &settings, cx));
         let minimap = cx.new(|cx| Minimap::new(live_map.clone(), cx));
         let nearby = cx.new(|cx| NearbyToast::new(maps.clone(), layer.clone(), true, cx));
         let track = cx.new(|cx| TrackStrip::new(maps.clone(), layer.clone(), true, cx));
+        let keys = cx.new(|cx| KeysBar::new(world, true, cx));
         let warning = cx.new(|_| Warning::new(settings.clone()));
         let gear = Gear::new(&hotkeys, cx);
+        let look = cx.new(|cx| map::Look::new(layer.clone(), &game_camera, &settings, cx)).into();
+        let camera = cx.new(|cx| map::Camera::new(game_camera, &library, &runs, &trainers, &settings, cx));
+        let sign = cx.new(|cx| map::Sign::new(camera.clone(), cx)).into();
+        let works = in_game.clone();
+        let works = Rc::new(move |game: Option<&GameId>, cx: &App| works.read(cx).works(game, cx));
+        map.update(cx, |map, cx| map.set_slots(PinSlots { look, camera: camera.into(), works }, sign, cx));
         let tweaks = [
             (MODS, mods::tweaks(&settings)),
             (MINIMAP, minimap::tweaks(&hotkeys, live_map.clone(), cx)),
@@ -148,6 +162,7 @@ impl Hud {
             minimap,
             nearby,
             track,
+            keys,
             _glance: glance,
             in_game,
             warning,
@@ -155,6 +170,7 @@ impl Hud {
             tweaks,
             on_map: None,
             over: false,
+            peeking: false,
             focus: cx.focus_handle(),
         };
         hud.watch(picker, window, cx);
@@ -164,7 +180,7 @@ impl Hud {
     }
 
     fn watch(&self, picker: &Entity<GamePicker>, window: &mut Window, cx: &mut Context<Self>) {
-        redraw_on(&[&self.trainers, &self.runs, &self.hotkeys, &self.cheat_list], cx);
+        redraw_on(&[&self.trainers, &self.runs, &self.hotkeys, &self.cheat_list, &self.map], cx);
         // The focus must not stay in a gone dialog or editor.
         cx.subscribe_in(&self.warning, window, |hud, _, _: &Closed, window, cx| hud.refocus(window, cx)).detach();
         cx.subscribe_in(&self.ask, window, |hud, _, _: &AskClosed, window, cx| hud.refocus(window, cx)).detach();
@@ -186,14 +202,24 @@ impl Hud {
             if over != hud.over {
                 hud.switched(over, window, cx);
             }
+            let peeking = layer.read(cx).peeking();
+            if peeking != hud.peeking {
+                hud.peeking = peeking;
+                // What had it is gone, either way.
+                hud.refocus(window, cx);
+                if hud.over && hud.docked(cx) && !peeking {
+                    hud.map.update(cx, |map, cx| map.take_focus(window, cx));
+                    refocus_dialog(window, cx);
+                }
+            }
             cx.notify();
         })
         .detach();
-        // The map's own: its card opens there.
-        cx.subscribe(&self.maps, |hud, _, event: &MapsEvent, cx| {
-            if let MapsEvent::PinWithShot = event {
-                hud.pin_here(true, cx);
-            }
+        cx.subscribe_in(&self.maps, window, |hud, _, event: &MapsEvent, window, cx| match event {
+            // The map's own: its card opens there.
+            MapsEvent::PinWithShot => hud.pin_here(true, cx),
+            MapsEvent::ShowOnMap(spot) => hud.show_on_map(spot.clone(), window, cx),
+            _ => {}
         })
         .detach();
         cx.subscribe_in(&self.layer, window, |hud, _, &Pressed(global), window, cx| hud.pressed(global, window, cx)).detach();
@@ -224,18 +250,23 @@ impl Hud {
 
     fn pressed(&mut self, global: Global, window: &mut Window, cx: &mut Context<Self>) {
         match global {
-            // The layer runs its own key.
-            Global::Overlay => {}
             Global::Minimap => self.minimap_key(cx),
             Global::ZoomIn => self.maps.update(cx, |maps, cx| maps.zoom_minimap(ZOOM_STEP, cx)),
             Global::ZoomOut => self.maps.update(cx, |maps, cx| maps.zoom_minimap(-ZOOM_STEP, cx)),
+            Global::Pins => self.settings.update(cx, |settings, cx| settings.edit(|prefs| prefs.world.on = !prefs.world.on, cx)),
             Global::PinHere => self.pin_here(false, cx),
             Global::PinShot => self.pin_here(true, cx),
             Global::MarkNearby => self.maps.update(cx, |maps, cx| maps.mark_nearby(cx)),
-            Global::ShowNearby => self.show_nearby(window, cx),
+            // Taken now, as the toast may go before the map opens.
+            Global::ShowNearby => {
+                if let Some(spot) = self.maps.read(cx).nearby_spot(cx) {
+                    self.show_on_map(spot, window, cx);
+                }
+            }
             Global::TeleportNearby => self.maps.update(cx, |maps, cx| maps.teleport_nearby(cx)),
             Global::TeleportBack => self.maps.update(cx, |maps, cx| maps.teleport_back(cx)),
             Global::TrackNext => self.maps.update(cx, |maps, cx| maps.track_next(cx)),
+            _ => {}
         }
     }
 
@@ -327,6 +358,8 @@ impl Hud {
         // An open dialog or menu closes first; the warning even when a late `Opened` took the focus from it.
         if self.warning.update(cx, |warning, cx| warning.hide(window, cx)) {
             self.take_focus(window, cx);
+        } else if self.peeking {
+            self.layer.update(cx, |layer, cx| layer.peek(false, cx));
         } else if !self.cheat_list.update(cx, |list, cx| list.close_top(cx)) {
             self.layer.read(cx).leave();
         }
@@ -334,7 +367,7 @@ impl Hud {
 
     /// Ctrl+F: the mods' filter, while their dock shows; the MAP dock's own takes it first.
     fn find_mod(&mut self, _: &FindMod, window: &mut Window, cx: &mut Context<Self>) {
-        if self.docks.read(cx).is_shown(&MODS_DOCK) {
+        if self.docks.read(cx).is_shown(&MODS_DOCK) && !self.peeking {
             self.cheat_list.update(cx, |list, cx| list.find(window, cx));
         }
     }

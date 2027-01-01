@@ -25,6 +25,44 @@ fn library_mutations_keep_picked_and_list_in_sync() {
     assert_eq!(without.row_of(&all[0].id), Some(&gog));
 }
 
+/// Issue 151: Rise of the Tomb Raider's program was also kept as Command & Conquer 3, whose key comes first.
+#[test]
+fn a_program_kept_as_two_games_is_the_one_known_by_it() {
+    let known = |id: &str, title: &str, exe: &str| model::Game { exe: Some(exe.into()), ..record(id, title, "steam:1", None) };
+    let all = Arc::new(vec![
+        known("wand:29520", "wrong", r"__Installer\directx\redist\DSETUP.dll"),
+        known("wand:81", "right", "ROTTR.exe"),
+        known("wand:9", "stub", r"Binaries\Win64\ROTTR.exe"),
+    ]);
+    let exe = PathBuf::from(r"C:\picked\ROTTR.exe");
+    let id = GameId::exe(&exe);
+    let pick = |record: &model::Game| Pick {
+        key: GameId::record(&record.id),
+        record: Some(record.id.clone()),
+        found: Some(found(Origin::Picked(exe.clone()), r"C:\picked", &[(&record.id, None)])),
+        used: true,
+    };
+    let list_of = |kept: &[usize]| list(&all, Vec::new(), kept.iter().map(|&at| pick(&all[at])).collect(), Vec::new(), &temp_paths());
+
+    let both = list_of(&[0, 1]);
+    assert_eq!(both.games.iter().map(|game| (&game.id, game.record_id())).collect::<Vec<_>>(), [(&id, Some(&all[1].id))]);
+    assert!(both.lists(&id, &all[1]) && !both.lists(&id, &all[0]));
+
+    // One already listed as the wrong game is added anew, one the user named themselves is not.
+    let (wrong, stub) = (list_of(&[0]), list_of(&[2]));
+    assert!(wrong.mistaken(&id, &exe, &[&all[1]]) && !both.mistaken(&id, &exe, &[&all[1]]));
+    assert!(wrong.mistaken(&id, &exe, &[&all[0], &all[1]]), "though its own file is beside it too");
+    assert!(!stub.mistaken(&id, &exe, &[&all[0]]), "a file of another game beside it proves nothing");
+
+    // Removed, it does not come back as the other.
+    let mut picked = Picked::load(&temp_paths());
+    for key in [id.clone(), GameId::record(&all[0].id)] {
+        picked.set(&key, exe.clone(), None);
+    }
+    picked.forget(&id);
+    assert_eq!(picked.games().next(), None);
+}
+
 #[test]
 fn a_pick_kept_by_its_record_goes_to_that_records_launcher_row_else_to_a_row_of_its_own() {
     let all = Arc::new(catalog());

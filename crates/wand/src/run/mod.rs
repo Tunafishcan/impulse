@@ -158,7 +158,7 @@ impl Prepared {
             // The classic loader takes this trainer, which may be why it failed.
             FailureKind::Internal | FailureKind::LoadFailed | FailureKind::TrainerFailed if self.activate.classic() => {
                 let detail = format!("{} (activate.flags {})", failure.detail, self.activate.0);
-                Failure { detail, ..failure.saying(text(ACTIVATE_UNSUPPORTED)) }
+                Failure { detail, guide: None, ..failure.saying(text(ACTIVATE_UNSUPPORTED)) }
             }
             _ => failure,
         }

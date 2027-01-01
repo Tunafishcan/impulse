@@ -1,4 +1,4 @@
-//! A course as the strips and lists word it: the distance in the game's units, the side, and the height above or below.
+//! A course as the strips and lists word it: the distance in metres, the side, and the height above or below.
 
 use client::map::route::{Course, Side};
 use gpui_kit::{App, SharedString};
@@ -9,14 +9,14 @@ use crate::ui::{
     text::{digits, t},
 };
 
-/// A height under this many units is level: not told.
+/// A height under this many metres is level: not told.
 const LEVEL: f64 = 1.;
 
 pub fn reading(course: &Course, cx: &App) -> SharedString {
     Reading::of(course).words(cx)
 }
 
-/// A course as it is told, in whole units: two equal ones read the same.
+/// A course as it is told, in whole metres: two equal ones read the same.
 #[derive(Clone, Copy, PartialEq)]
 pub struct Reading {
     distance: i64,

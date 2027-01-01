@@ -22,11 +22,11 @@ use crate::{
     cheats::{self, CheatList},
     drop::{Covered, Drops},
     first_run::{FirstRunView, Parts},
-    help::{Bridge, Help},
+    help::{Bridge, Help, OpenSettings},
     hotkeys::HotkeySettings,
     library::{Games, TablesList},
     log_view::{LogEvent, LogView},
-    map::{MapEvent, MapView},
+    map::{MapEvent, MapView, PinControls},
     overlay::{Entered, Hud, OverlaySettings, Slices, pin_caps},
     plugins::PluginsView,
     remote::RemoteView,
@@ -78,7 +78,9 @@ impl Page {
         let settings_view = settings_view(&owners, sign_in(notices.signed_out.clone()), window, cx);
         let (actions, searched) = commands::actions(library.clone(), trainers.clone(), runs.clone(), ask.clone());
         let games = Games::new(library.clone(), searched, Box::new(list::history(trainers.clone())));
-        let search = cx.new(|_| Search::new(vec![Box::new(games), SettingsView::finds(settings_view.downgrade())]));
+        let help = help(&owners, map.clone(), window, cx);
+        let finds = vec![Box::new(games), SettingsView::finds(settings_view.downgrade()), Help::finds(help.downgrade())];
+        let search = cx.new(|_| Search::new(finds));
         let table_select = {
             let page = cx.weak_entity();
             let open_sources: OpenSources = Rc::new(move |source, window, cx| {
@@ -87,7 +89,6 @@ impl Page {
             cx.new(|cx| TableSelect::new(library.clone(), trainers.clone(), runs.clone(), open_sources, cx))
         };
         let remote_view = owners.remote.clone().map(|remote| cx.new(|cx| RemoteView::new(remote, settings.clone(), window, cx)));
-        let help = help(&owners, map.clone(), window, cx);
         let sidebar = list::sidebar(&owners, &help, actions, window, cx);
         let pane = cx.new(|cx| Pane::new(&owners, map.clone(), cheat_list.clone(), hero.clone(), table_select, &sidebar, cx));
         let hud = hud(&owners, map.clone(), cheat_list.clone(), window, cx);
@@ -213,8 +214,8 @@ fn map(owners: &Owners, window: &mut Window, cx: &mut Context<Page>) -> Entity<M
     let Owners { paths, library, maps, hotkeys, sync, .. } = owners;
     let chip = cx.new(|cx| SyncChip::new(sync.clone(), cx));
     cx.subscribe_in(&chip, window, |page, _, _: &OpenSync, window, cx| page.open_at(SettingsLink::SYNC, window, cx)).detach();
-    let pin_caps = pin_caps(hotkeys, cx);
-    cx.new(|cx| MapView::new(maps.clone(), library, paths, pin_caps, chip.into(), window, cx))
+    let pins = PinControls { caps: pin_caps(hotkeys, cx), settings: &owners.settings, trainers: &owners.trainers, hotkeys };
+    cx.new(|cx| MapView::new(maps.clone(), library, paths, pins, chip.into(), window, cx))
 }
 
 /// Settings with the tabs the other slices draw.
@@ -275,6 +276,10 @@ fn hud(owners: &Owners, map: Entity<MapView>, cheat_list: Entity<CheatList>, win
 
 fn help(owners: &Owners, map: Entity<MapView>, window: &mut Window, cx: &mut Context<Page>) -> Entity<Help> {
     let page = cx.weak_entity();
+    let open: OpenSettings = {
+        let page = page.clone();
+        Box::new(move |tab, window, cx| _ = page.update(cx, |page, cx| page.open_at(SettingsLink::Tab(tab), window, cx)))
+    };
     let bridge = Bridge {
         library: owners.library.clone(),
         trainers: owners.trainers.clone(),
@@ -282,5 +287,5 @@ fn help(owners: &Owners, map: Entity<MapView>, window: &mut Window, cx: &mut Con
         remote: owners.remote.is_some(),
         clear: Box::new(move |window: &mut Window, cx: &mut App| _ = page.update(cx, |page, cx| page.clear(window, cx))),
     };
-    cx.new(|cx| Help::new(bridge, owners.settings.clone(), window, cx))
+    cx.new(|cx| Help::new(bridge, open, owners.settings.clone(), window, cx))
 }

@@ -61,6 +61,7 @@ entries! {
     // The game the library leaves to Linux's `impulse-proton`, for it to start.
     launch: "launch",
     docks: "docks.json",
+    cameras: "cameras.json",
     // Older builds' keys of the overlay, taken over once by `bindings`.
     overlay: "overlay.json",
     minimap: "minimap.json",
@@ -72,6 +73,7 @@ entries! {
     drive: "drive.dat",
     remote_devices: "remote.json",
     map_links: "map-links.json",
+    own_maps: "own-maps.json",
     // Older builds' trainer links, taken over once by `selection`.
     trainer_links: "trainer-links.json",
     selection: "selection.json",

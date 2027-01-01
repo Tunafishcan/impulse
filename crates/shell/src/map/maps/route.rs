@@ -3,7 +3,7 @@
 
 use client::map::{Place, state::Link};
 use gpui_kit::{Context, Entity};
-use model::{Point, Ref};
+use model::Ref;
 
 use super::{
     super::board::{Board, Spot},
@@ -14,19 +14,17 @@ use super::{
 pub(super) struct Tracked {
     spot: Spot,
     group: Option<Link>,
-    /// Where it was: a map may have several pins of its id, and an index is of one copy.
-    point: Point,
 }
 
 impl Tracked {
     pub(super) fn at(board: &Board, place: &Place) -> Option<Self> {
-        let point = board.locate(place)?.at;
-        let spot = Spot { map: board.id()?.clone(), pin: place.pinned(board.map.ready()?) };
-        Some(Self { spot, group: None, point })
+        let at = board.locate(place)?.at;
+        let spot = Spot { map: board.id()?.clone(), pin: place.pinned(board.map.ready()?), at };
+        Some(Self { spot, group: None })
     }
 
     fn index(&self, board: &Board) -> Option<usize> {
-        self.spot.pin.index_near(board.map.ready()?, self.point)
+        self.spot.pin.index_near(board.map.ready()?, self.spot.at)
     }
 }
 
@@ -54,13 +52,13 @@ impl Maps {
     /// NEXT UNFOUND: the one after the tracked pin among its group's by distance; with none tracked, the nearest on show
     /// on the live map.
     pub fn track_next(&mut self, cx: &mut Context<Self>) {
-        let Some(player) = self.player(cx) else { return };
         let board = match &self.tracked {
             Some(tracked) => self.holder(&tracked.spot.map, cx),
             None => Some(self.live_map.read(cx).board.clone()),
         };
         let Some(board) = board else { return };
         let board = board.read(cx);
+        let Some(player) = self.player(board, cx) else { return };
         let group = self.tracked.as_ref().and_then(|tracked| tracked.group.as_ref());
         let current = board.routed_enabled().map(|pin| pin.place);
         if let Some(next) = board.next_unfound(player, group, current.as_ref())
@@ -71,28 +69,28 @@ impl Maps {
     }
 
     /// The tracked pin may have been found, moved or deleted, or its map may have come in: read it again, and take the
-    /// next one when it is found, or stop when it is gone or the run ended.
+    /// next one when it is found, its copy when it is hidden, or stop when it is gone or the run ended.
     pub(super) fn reconcile(&mut self, cx: &mut Context<Self>) {
         let Some(tracked) = &self.tracked else { return };
         let spot = &tracked.spot;
         if self.runs.read(cx).live_run().is_none() {
             return self.stop_tracking(cx);
         }
-        let player = self.player(cx);
         // No board holding the map yet is no word on the pin.
         let Some(board) = self.holder(&spot.map, cx) else { return self.project(cx) };
         let board = board.read(cx);
-        let Some(here) = board.locate_at(&spot.pin, tracked.index(board)) else { return self.stop_tracking(cx) };
+        let here = board.locate_at(&spot.pin, tracked.index(board)).and_then(|pin| board.followed(&pin.place));
+        let Some(here) = here.and_then(|place| board.locate(&place)) else { return self.stop_tracking(cx) };
         let link = here.group_id(&board.saved, &board.layers);
+        let mut next = Some(here.place.clone());
         // With no fix there is no order to take the next by.
-        if let Some(player) = player.filter(|_| here.found) {
-            let next = board.next_unfound(player, link.as_ref(), Some(&here.place));
-            let Some(next) = next.and_then(|place| Tracked::at(board, &place)) else { return self.stop_tracking(cx) };
-            self.tracked = Some(next);
+        if here.found
+            && let Some(player) = self.player(board, cx)
+        {
+            next = board.next_unfound(player, link.as_ref(), Some(&here.place));
         }
-        if let Some(tracked) = &mut self.tracked {
-            tracked.group = link;
-        }
+        let Some(tracked) = next.and_then(|place| Tracked::at(board, &place)) else { return self.stop_tracking(cx) };
+        self.tracked = Some(Tracked { group: link, ..tracked });
         self.project(cx);
         cx.notify();
     }
@@ -113,16 +111,23 @@ impl Maps {
         }
     }
 
-    /// The board that has `map` ready: the big one first, whose state of it is written, then the live one.
+    /// Prefer the writer, but the same map on another game's page may have a different frame.
     fn holder(&self, map: &Ref, cx: &gpui_kit::App) -> Option<Entity<Board>> {
-        [&self.board, &self.live_map.read(cx).board].into_iter().find(|board| board.read(cx).ready_for(map)).cloned()
+        let game = self.runs.read(cx).live_game()?;
+        [&self.board, &self.live_map.read(cx).board]
+            .into_iter()
+            .find(|board| {
+                let board = board.read(cx);
+                board.game() == Some(game) && board.ready_for(map)
+            })
+            .cloned()
     }
 
-    /// Where the player is now: the fix of the board that follows the run (the big map while it is open and the live map
-    /// is not), else the other's last.
-    fn player(&self, cx: &gpui_kit::App) -> Option<[f64; 3]> {
-        let (big, live) = (self.board.read(cx), self.live_map.read(cx).board.read(cx));
-        let boards = if big.is_open() && !live.is_open() { [big, live] } else { [live, big] };
-        boards.into_iter().find_map(Board::fix).map(|fix| fix.position)
+    /// Where the player is now on `board`'s map, while a board or the pins in the game go by it.
+    fn player(&self, board: &Board, cx: &gpui_kit::App) -> Option<[f64; 3]> {
+        let (game, run) = self.runs.read(cx).live_run()?;
+        let map = board.map.ready().filter(|_| board.game() == Some(game))?;
+        let tracker = run.tracker(map)?.read(cx);
+        tracker.on(map.frame.as_ref()?).filter(|_| tracker.wanted()).map(|fix| fix.position)
     }
 }

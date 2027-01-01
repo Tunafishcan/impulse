@@ -13,6 +13,7 @@ pub mod key;
 pub mod menu;
 pub mod select;
 pub mod text;
+pub mod tweaks;
 
 use std::rc::Rc;
 

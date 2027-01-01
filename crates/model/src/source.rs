@@ -13,6 +13,37 @@ use crate::{
     AccountMap, EngineId, Failure, FailureKind, Game, Locale, Map, MapOffer, Offer, Ref, SourceId, StoreId, Text, Trainer, TrainerVersion,
 };
 
+macro_rules! capabilities {
+    ($($field:ident: $capability:ident),+ $(,)?) => {
+        /// One source's capabilities, registered and removed together.
+        #[derive(Default)]
+        pub struct Capabilities {
+            $(pub $field: Option<Arc<dyn $capability>>,)+
+        }
+
+        impl Capabilities {
+            /// Registration checks that every capability belongs to the same source.
+            pub fn sources(&self) -> impl Iterator<Item = &dyn Source> {
+                [$(self.$field.as_deref().map(|source| source as &dyn Source)),+].into_iter().flatten()
+            }
+        }
+    };
+}
+
+capabilities! {
+    accounts: Accounts,
+    games: Games,
+    trainers: Trainers,
+    maps: Maps,
+    account_maps: AccountMaps,
+    titles: Titles,
+    downloads: Downloads,
+    folders: Folders,
+    caches: Caches,
+    setup: Setup,
+    imports: Imports,
+}
+
 pub trait Source: Send + Sync {
     /// The source of every `Ref` it mints, and the domain of its texts.
     fn id(&self) -> SourceId;

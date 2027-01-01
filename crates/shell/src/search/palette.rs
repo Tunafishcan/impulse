@@ -6,10 +6,10 @@ use tweak_ui::widgets::{DialogHandle, Press};
 
 use super::{Item, Provider};
 use crate::ui::{
-    choices::{Filter, area, body, choice, grouped, tags},
+    choices::{Filter, SHOWN, area, body, choice, grouped, tags},
     dialog::{Kept, listed, show},
     key,
-    text::t,
+    text::{Texts, t},
 };
 
 pub struct Search {
@@ -28,25 +28,28 @@ struct Open {
 }
 
 impl Search {
-    /// `providers`, in the order their groups show.
     pub fn new(providers: Vec<Box<dyn Provider>>) -> Self {
         Self { providers, dialog: None }
     }
 
-    /// Opens the search, every provider asked anew.
     pub fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (mut items, mut start, mut heads) = (Vec::new(), Vec::new(), Vec::new());
         for provider in &self.providers {
             let (found, at) = (provider.find(cx), items.len());
             for (head, rows) in found.groups.into_iter().filter(|(_, rows)| !rows.is_empty()) {
+                if start.len() == SHOWN {
+                    break;
+                }
                 heads.push((start.len(), head));
-                start.extend(rows.into_iter().map(|row| at + row));
+                start.extend(rows.into_iter().take(SHOWN - start.len()).map(|row| at + row));
             }
             items.extend(found.items);
         }
         self.dismiss(window, cx);
         let view = cx.new(|cx| {
             let filter = Filter::new(key::PICKER_FIND_FILTER, Open::filter_mut, Open::refilter, Open::choose, window, cx);
+            // Provider labels and search terms belong to the locale at open.
+            cx.observe_global_in::<Texts>(window, |open: &mut Open, window, cx| open.dialog.close(window, cx)).detach();
             Open { dialog: None, items, start, heads, filter }
         });
         self.dialog = show(listed(key::PICKER_FIND_TITLE, 520., view.clone(), cx), window, cx);
@@ -71,7 +74,7 @@ impl Open {
         let query = self.filter.query(cx);
         let rows = match query.is_empty() {
             true => self.start.clone(),
-            false => rank(&self.items, &query, |item| (&item.search, &item.english, item.tier as u8)),
+            false => rank(&self.items, &query, SHOWN, |item| (&item.search, &item.english, item.tier as u8)),
         };
         self.filter.show(rows);
         cx.notify();

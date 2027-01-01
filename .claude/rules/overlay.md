@@ -13,8 +13,10 @@ The overlay inside a game. The DLL and its SDK are impulse-overlay's, checked ou
 - The digest, the processor and the record come before the old files go: a release that fails leaves what is here.
 - The DLL goes in only after the SDK has the game for itself (`Dll::by`): one another app draws in gets none of ours.
 - Every layer comes with its fence (`Texture::ready`): without it the copy takes the frame before.
+- `models` alone knows how the 3D pins look: the shader the DLL draws them with, their numbers and which marks make up one. The DLL knows where they stand, `model` what they are.
 
 ## Traps
+- `Layers::world` opens the SDK's `World`, one at a time; its `Sight`s come on a stream of its own.
 - A layer of the SDK wants input at first, one of a `Canvas` does not.
 - A texture opens on the game's GPU only, and the SDK is silent for seconds of failed tries: `teller` compares the GPUs before the canvas is ready. Ours is the first one, as GPUI takes it, and Windows' graphics settings change which that is.
 - Under Proton every Direct3D game counts as Vulkan: DXVK and vkd3d show its frames that way, and the DLL takes the canvas by a KMT handle. Checked in a container without a GPU, not in a real game.

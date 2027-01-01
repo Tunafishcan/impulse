@@ -23,7 +23,7 @@ use crate::{
     cheats::CheatList,
     hotkeys::{Hotkeys, hotkeys_scope},
     library::{Library, Sidebar, vacant},
-    map::{MapView, Maps, map_panel, paneled},
+    map::{MapView, Maps, map_panel},
     run::{Runs, session_panel},
     settings::{Panels, Settings},
     trainer::Trainers,
@@ -98,8 +98,8 @@ impl Pane {
         map_panel(&self.map, &self.maps, &self.library, game, cx)
     }
 
-    fn session(&self, game: &Game, strip: bool, cx: &App) -> Div {
-        session_panel(self.runs.read(cx), self.trainers.read(cx), game, strip, hotkeys_scope(&self.hotkeys, &game.id, cx), cx)
+    fn session(&self, game: &Game, cx: &App) -> Div {
+        session_panel(self.runs.read(cx), self.trainers.read(cx), game, hotkeys_scope(&self.hotkeys, &game.id, cx), cx)
     }
 
     /// The map panel and the session around `cheats`, as the user's `Panels` say.
@@ -107,19 +107,17 @@ impl Pane {
         let tk = tokens(cx);
         let body = div().flex().flex_none().gap(tk.u(5.)).px(tk.u(6.)).pt(tk.u(5.)).pb(tk.u(7.));
         // A game not installed has no session.
-        let session = |strip| game.installed().then(|| self.session(game, strip, cx));
+        let session = || game.installed().then(|| self.session(game, cx));
         match self.settings.read(cx).prefs().panels {
-            // Without a map the session takes the row alone, as a strip.
-            Panels::Top if !paneled(&self.maps, cx) => body.flex_col().children(session(true)).child(cheats),
             Panels::Top => {
                 let map = self.map_panel(game, cx).flex_1().min_w_0();
-                let session = session(false).map(|panel| panel.w(px(SESSION_WIDTH)).flex_none());
+                let session = session().map(|panel| panel.w(px(SESSION_WIDTH)).flex_none());
                 body.flex_col().child(h_flex().items_stretch().gap(tk.u(4.)).child(map).children(session)).child(cheats)
             }
             Panels::Side => {
                 let wide = window.viewport_size().width >= px(self.sidebar + WIDE_PANE);
                 let map = self.map_panel(game, cx).w(px(SIDE_WIDTH)).flex_none();
-                let session = session(false);
+                let session = session();
                 if wide {
                     let side = v_flex().flex_none().gap(tk.u(4.)).child(map).children(session);
                     body.items_start().child(cheats).child(side)

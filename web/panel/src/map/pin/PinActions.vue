@@ -43,7 +43,7 @@ watch([run, teleport, missingHeight], () => { confirming.value = false; });
     <footer class="shrink-0 border-t border-stroke-1 p-u-3">
         <p v-if="hint" class="type-hint mb-u-2 text-fg-2" role="status">{{ hint }}</p>
         <div class="flex gap-u-2 *:min-h-11 *:min-w-0 *:flex-1">
-            <TwButton wrap :disabled="busy" :loading="waiting === 'found'" :variant="found ? 'soft' : 'outline'" :tone="found ? 'accent' : 'neutral'" :pressed="found" :solid="false" :icon="found ? 'icon-[lucide--circle-check]' : 'icon-[lucide--circle]'" :label="t('panel-map-found')" @click="act(id, { type: 'found', on: !found })" />
+            <TwButton wrap :disabled="busy" :loading="waiting === 'found'" :variant="found ? 'soft' : 'outline'" :tone="found ? 'accent' : 'neutral'" :pressed="found" :icon="found ? 'icon-[lucide--circle-check]' : 'icon-[lucide--circle]'" :label="t('panel-map-found')" @click="act(id, { type: 'found', on: !found })" />
             <TwButton v-if="player?.tracks" wrap :disabled="busy || run === null" :loading="waiting === 'track' || waiting === 'stop'" :variant="tracked ? 'soft' : 'outline'" :tone="tracked ? 'accent' : 'neutral'" :aria-pressed="tracked" :label="tracked ? t('panel-map-stop') : t('panel-map-track')" @click="track" />
             <TwButton v-if="teleport" wrap :disabled="busy || run === null || missingHeight" :loading="waiting === 'teleport'" tone="accent" :label="t('panel-map-teleport')" @click="ask" />
         </div>

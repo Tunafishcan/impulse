@@ -26,6 +26,23 @@ const LOOK_FPS: Setting = Setting::new(key::LOOK_FPS, key::LOOK_FPS_HINT);
 const LOOK_BLUR: Setting = Setting::new(key::LOOK_BLUR, key::LOOK_BLUR_HINT);
 const LOOK_DIM: Setting = Setting::new(key::LOOK_DIM, key::LOOK_DIM_HINT);
 
+pub(super) fn has_file(stage: Stage) -> bool {
+    matches!(stage, Stage::Image | Stage::Video)
+}
+
+pub(super) fn has_backdrop(stage: Stage) -> bool {
+    has_file(stage) || stage == Stage::Artwork
+}
+
+pub(super) fn list(stage: Stage, rows: &mut Vec<Setting>) {
+    if has_file(stage) {
+        rows.push(LOOK_MEDIA);
+    }
+    if has_backdrop(stage) {
+        rows.extend([if stage == Stage::Video { LOOK_FPS } else { LOOK_BLUR }, LOOK_DIM]);
+    }
+}
+
 impl SettingsView {
     pub(super) fn stage_menu(&self, current: Stage, cx: &mut Context<Self>) -> Dropdown {
         let at = Stage::ALL.iter().position(|&stage| stage == current).unwrap_or(0);
@@ -45,7 +62,6 @@ impl SettingsView {
             .open(self.menu == Some(Menu::Stage))
     }
 
-    /// An image or video stage's file.
     pub(super) fn file(&self, knobs: &Knobs, cx: &mut Context<Self>) -> Anchored<Div> {
         let file = knobs.media.as_deref().and_then(|path| Path::new(path).file_name()).map(|name| name.to_string_lossy().into_owned());
         let file = file.map_or_else(|| t(cx, key::LOOK_MEDIA_NONE), SharedString::from);
@@ -63,7 +79,6 @@ impl SettingsView {
         )
     }
 
-    /// The media stage's knobs: the video's frame cap or the picture's blur, and the dim.
     pub(super) fn backdrop(&self, knobs: &Knobs, cx: &mut Context<Self>) -> Vec<Anchored<Div>> {
         let pace = match knobs.stage {
             // Whole frames: the knob takes the rounded value, so the stick snaps to it.

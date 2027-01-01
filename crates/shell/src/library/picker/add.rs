@@ -1,52 +1,46 @@
-//! The end of an add, when there is a choice: the program, and the trainer the game starts with (the catalog's match,
-//! the catalog by name, a file to import, none).
+//! An import starts only after the added game appears in the library.
 
-use gpui_kit::{AnyElement, App, Context, Div, IntoElement, SharedString, Window, component::v_flex, prelude::*};
+use gpui_kit::{App, Context, Div, Entity, IntoElement, Render, SharedString, Window, component::v_flex, prelude::*};
 use i18n::Arg;
-use model::SourceId;
+use model::{Ref, SourceId};
 use tweak_ui::{
     Role, tokens,
-    widgets::{Press, RadioLook, Size, Variant, button, icon, radio_group},
+    widgets::{DialogHandle, Press, RadioLook, Size, Variant, button, icon, radio_group},
 };
 
-use super::{GamePicker, Shown};
+use super::GamePicker;
 use crate::{
     library::{Found, Library, import},
     ui::{
         assets::Icon,
-        dialog::{Kept, group, message, row},
+        dialog::{Kept, group, message, row, titled},
         key,
         text::{t, text as said, tf},
     },
 };
 
-/// What a trainer row does.
 #[derive(Clone, Debug, PartialEq)]
 enum Pick {
-    /// Adds it as the catalog's match, into `games`, its trainer with it.
     Match(usize),
-    /// The catalog by name: none matched.
     Find,
-    /// Adds it, then imports a file of this source's kind for it.
     Import(SourceId),
-    /// Adds it as a game of its own.
     None,
 }
 
-pub(super) struct Adding {
+struct Adding {
+    picker: Entity<GamePicker>,
+    dialog: Option<DialogHandle>,
     found: Found,
     picks: Vec<Pick>,
-    /// Each pick's label and hint, made once.
     labels: Vec<SharedString>,
     hints: Vec<SharedString>,
     picked: usize,
     path: SharedString,
-    /// The name it takes and from where; not shown while Find is picked.
     named: Option<SharedString>,
 }
 
 impl Adding {
-    fn new(found: Found, picks: Vec<Pick>, library: &Library, cx: &App) -> Self {
+    fn new(found: Found, picks: Vec<Pick>, picker: Entity<GamePicker>, library: &Library, cx: &App) -> Self {
         let (labels, hints) = picks.iter().map(|pick| words(pick, &found, library, cx)).unzip();
         let named = match found.owners.first() {
             Some(&at) => Some(tf(cx, key::ADD_NAMED_CATALOG, &[("name", Arg::Str(&found.games[at].name))])),
@@ -54,15 +48,24 @@ impl Adding {
             None => Some(tf(cx, key::ADD_NAMED_FOLDER, &[("name", Arg::Str(&found.named))])),
         };
         let path = found.exe.display().to_string().into();
-        Self { found, picks, labels, hints, picked: 0, path, named }
+        Self { picker, dialog: None, found, picks, labels, hints, picked: 0, path, named }
     }
 }
 
 impl GamePicker {
-    /// Opens a game added from `found`'s executable before; asks which game it is when several match, then its
-    /// trainer when there is a choice; else adds it at once. Whatever shows now gives way.
-    pub(super) fn offer(&mut self, found: Found, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(added) = self.library.read(cx).added(&found.exe, &found.games, &found.owners) {
+    pub(super) fn offer(&mut self, mut found: Found, selected: Option<Ref>, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.library.read(cx).current_lookup(&found) {
+            let card = self.dialog.clone().filter(|card| card.is_open(cx));
+            return self.look_up(found.exe, card, selected, window, cx);
+        }
+        let chosen = selected.is_some();
+        if let Some(id) = selected {
+            found.owners.retain(|&at| found.games[at].id == id);
+            if found.owners.is_empty() {
+                return self.dismiss(window, cx);
+            }
+        }
+        if !chosen && let Some(added) = self.library.read(cx).added(&found.exe, &found.games, &found.owners) {
             self.dialog.close(window, cx);
             return self.library.update(cx, |library, cx| library.reopen(added, found.exe, None, cx));
         }
@@ -75,27 +78,25 @@ impl GamePicker {
             self.dialog.close(window, cx);
             return self.go(&found, pick, window, cx);
         }
-        let adding = Adding::new(found, picks, self.library.read(cx), cx);
-        self.open(Shown::Add(adding), window, cx);
-    }
-
-    /// ADD: what the picked row says, the dialog closed first.
-    pub(super) fn confirm_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(Shown::Add(adding)) = self.shown.as_ref().filter(|_| self.is_open(cx)) else { return };
-        let (found, pick) = (adding.found.clone(), adding.picks[adding.picked].clone());
-        self.dialog.close(window, cx);
-        self.go(&found, &pick, window, cx);
+        let adding = Adding::new(found, picks, cx.entity(), self.library.read(cx), cx);
+        let view = cx.new(|_| adding);
+        let confirm = view.clone();
+        let dialog = titled(key::PICKER_TITLE, None, view.clone(), cx)
+            .on_confirm(move |_, window, cx| confirm.update(cx, |view, cx| view.confirm(window, cx)));
+        self.open(dialog, window, cx);
+        view.update(cx, |view, _| view.dialog = self.dialog.clone());
     }
 
     fn go(&mut self, found: &Found, pick: &Pick, window: &mut Window, cx: &mut Context<Self>) {
-        let (exe, games, matched) = (found.exe.clone(), found.games.clone(), found.owners.first().copied());
+        let exe = found.exe.clone();
         let at = match pick {
-            Pick::Find => return self.by_name(exe, games, window, cx),
+            Pick::Find => return self.by_name(exe, window, cx),
             Pick::Match(at) => Some(*at),
-            Pick::Import(_) => matched,
+            Pick::Import(_) => found.owners.first().copied(),
             Pick::None => None,
         };
-        let added = self.library.update(cx, |library, cx| library.add(exe, games, at, cx));
+        let record = at.map(|at| &found.games[at].id);
+        let added = self.library.update(cx, |library, cx| library.add(exe, record, cx));
         let Pick::Import(source) = pick else { return added.detach() };
         let (library, source) = (self.library.clone(), source.clone());
         cx.spawn(async move |_, cx| {
@@ -104,47 +105,57 @@ impl GamePicker {
         })
         .detach();
     }
+}
 
-    pub(super) fn add_body(&self, adding: &Adding, cx: &mut Context<Self>) -> AnyElement {
+impl Adding {
+    fn confirm(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.dialog.is_open(cx) {
+            self.picker.update(cx, |picker, cx| {
+                picker.dialog.close(window, cx);
+                picker.go(&self.found, &self.picks[self.picked], window, cx);
+            });
+        }
+    }
+}
+
+impl Render for Adding {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tk = tokens(cx);
-        let named = adding.named.clone().filter(|_| !matches!(adding.picks[adding.picked], Pick::Find));
+        let named = self.named.clone().filter(|_| !matches!(self.picks[self.picked], Pick::Find));
         let change = button("add-change", t(cx, key::ADD_CHANGE), Variant::Outline, Role::Neutral, Size::Sm, cx).on_press(cx.listener(
             |view, _, window, cx| {
-                // Its card's CHANGE: looked up only while that card is open.
                 let card = view.dialog.clone();
-                view.ask_exe(window, cx, move |view, exe, window, cx| view.look_up(exe, card, window, cx));
+                view.picker.update(cx, |picker, cx| {
+                    picker.ask_exe(window, cx, move |picker, exe, window, cx| picker.look_up(exe, card, None, window, cx));
+                });
             },
         ));
         let lead = icon(Icon::File.path(), 14., tk.color.text_3).into_any_element();
-        let program = row(lead, adding.path.clone(), named, None, cx).child(change);
+        let program = row(lead, self.path.clone(), named, None, cx).child(change);
         let view = cx.weak_entity();
-        let trainers = radio_group("add-trainer", t(cx, key::ADD_TRAINER), adding.labels.clone(), adding.picked, move |at, _, cx| {
+        let trainers = radio_group("add-trainer", t(cx, key::ADD_TRAINER), self.labels.clone(), self.picked, move |at, _, cx| {
             view.update(cx, |view, cx| {
-                if let Some(Shown::Add(adding)) = &mut view.shown {
-                    adding.picked = at;
-                    cx.notify();
-                }
+                view.picked = at;
+                cx.notify();
             })
             .ok();
         })
         .look(RadioLook::Rows)
-        .hints(adding.hints.clone());
+        .hints(self.hints.clone());
         let body = v_flex()
             .gap(tk.u(4.))
             .child(group(t(cx, key::ADD_PROGRAM), [program], cx))
             .child(group(t(cx, key::ADD_TRAINER), None::<Div>, cx).child(trainers));
         let buttons = [
             button("add-cancel", t(cx, key::CANCEL), Variant::Outline, Role::Neutral, Size::Md, cx)
-                .on_press(cx.listener(|view, _, window, cx| view.dismiss(window, cx))),
+                .on_press(cx.listener(|view, _, window, cx| view.dialog.close(window, cx))),
             button("add-yes", t(cx, key::ADD_YES), Variant::Solid, Role::Accent, Size::Md, cx)
-                .on_press(cx.listener(|view, _, window, cx| view.confirm_add(window, cx))),
+                .on_press(cx.listener(|view, _, window, cx| view.confirm(window, cx))),
         ];
-        message(body, buttons, cx).into_any_element()
+        message(body, buttons, cx)
     }
 }
 
-/// The rows, in order: the match, else the catalog by name (with a `catalog`); each importing source's; none, without
-/// a match.
 fn picks<'a>(owners: &[usize], catalog: bool, imports: impl Iterator<Item = &'a SourceId>) -> Vec<Pick> {
     let mut picks = Vec::new();
     match owners.first() {
@@ -159,7 +170,6 @@ fn picks<'a>(owners: &[usize], catalog: bool, imports: impl Iterator<Item = &'a 
     picks
 }
 
-/// A row's label and the line under it.
 fn words(pick: &Pick, found: &Found, library: &Library, cx: &App) -> (SharedString, SharedString) {
     match pick {
         Pick::Match(at) => {

@@ -81,6 +81,12 @@ pub struct Sidebar {
     stale: Vec<Arc<RenderImage>>,
 }
 
+impl Focusable for Sidebar {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl Sidebar {
     pub fn new(maps: Entity<Maps>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let board = maps.read(cx).board().clone();

@@ -65,4 +65,4 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - name: Test
-        run: cargo test --quiet -p checks -p updater
+        run: cargo test --quiet -p checks -p updater -p wiki

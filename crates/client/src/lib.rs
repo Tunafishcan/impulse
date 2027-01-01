@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod bindings;
+pub mod camera;
 pub mod engines;
 pub mod library;
 pub mod locales;
@@ -21,7 +22,7 @@ pub mod sync;
 pub mod trainer;
 
 pub use agent::wine;
-pub use registry::{Capabilities, Change, Registry};
+pub use registry::{Change, Registry};
 
 pub enum Load<T> {
     Pending,

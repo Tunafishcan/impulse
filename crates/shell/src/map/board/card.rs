@@ -5,7 +5,7 @@ use std::rc::Rc;
 use client::map::state::UserPin;
 use gpui_kit::Context;
 
-use super::{Board, BoardEvent, Pinned, Place, plane};
+use super::{Board, BoardEvent, Pinned, Place};
 use crate::Load;
 
 impl Board {
@@ -49,8 +49,8 @@ impl Board {
     /// Opens a mark's card; `bring` also centers the view on it.
     pub fn select_mark(&mut self, id: Rc<str>, bring: bool, cx: &mut Context<Self>) {
         let Some(mark) = self.saved.pin(&id) else { return };
-        if bring {
-            cx.emit(BoardEvent::Bring { to: plane(mark.at), close: false });
+        if let (true, Load::Ready(map)) = (bring, &self.map) {
+            cx.emit(BoardEvent::Bring { to: mark.drawn_on(map), close: false });
         }
         self.set_card(Some(Place::Mine(id)), cx);
     }

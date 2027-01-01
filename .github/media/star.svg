@@ -1,24 +1,81 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="46" viewBox="0 0 760 46" color="#34d399" role="img" aria-labelledby="title">
-  <title id="title">Star Impulse on GitHub</title>
-  <defs>
-    <linearGradient id="fade">
-      <stop stop-color="currentColor" stop-opacity="0"/>
-      <stop offset=".8" stop-color="currentColor" stop-opacity=".65"/>
-      <stop offset="1" stop-color="currentColor" stop-opacity=".12"/>
-    </linearGradient>
-    <path id="pulse" d="M8 23h182l6-9 7 19 5-10h54" fill="none" stroke="url(#fade)" stroke-width="1.5"/>
-  </defs>
-  <rect width="760" height="46" rx="7" fill="#000"/>
-  <use href="#pulse"/>
-  <use href="#pulse" transform="translate(760 46) rotate(180)"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="72" viewBox="0 0 840 72" role="img" aria-labelledby="title">
+  <title id="title">Star to stay up to date</title>
   <style>
-    @media (max-width: 540px) {
-      use { display: none; }
-      g { transform: scale(1.65); transform-origin: center; }
+    @media (max-width: 580px) { .message { transform-origin: center; transform: scale(1.65); } }
+    @media (prefers-reduced-motion: no-preference) {
+      .cursor { animation: click 2s both; }
+      .star { animation: pop 2s both, fill 2s both; }
+      .rays { animation: rays 2s both; }
+      .comet { animation: fly 2s ease-in-out both; }
+    }
+    @keyframes click {
+      0%, 6%, 78%, 100% { opacity: 0; transform: translate(25px, 10px) scale(.5); }
+      18%, 55% { opacity: 1; }
+      35%, 49% { transform: none; }
+      41% { transform: translate(2px, 1px) scale(.85); }
+    }
+    @keyframes fill { 0%, 41% { fill-opacity: 0; } 46%, 100% { fill-opacity: 1; } }
+    @keyframes pop {
+      0%, 35%, 63%, 100% { transform: none; }
+      41% { transform: scale(.82); }
+      50% { transform: scale(1.18); }
+    }
+    @keyframes rays {
+      0%, 40% { opacity: 0; transform: scale(.4); }
+      48% { opacity: 1; }
+      69%, 100% { opacity: 0; transform: scale(1.25); }
+    }
+    @keyframes fly {
+      0%, 43% { opacity: 0; transform: translate(110px,-30px); }
+      56%, 68% { opacity: 1; }
+      94%, 100% { opacity: 0; transform: translate(-90px,25px); }
     }
   </style>
-  <g>
-    <path fill="currentColor" stroke="currentColor" stroke-linejoin="round" d="m291 14 2.6 5.6 6.1.9-4.4 4.3 1 6.1-5.3-2.9-5.4 2.9 1.1-6.1-4.4-4.3 6.1-.9Z"/>
-    <text x="394" y="28" text-anchor="middle" fill="#f3f6ef" font-family="system-ui, sans-serif" font-size="15" font-weight="600">Star Impulse on GitHub</text>
+  <defs>
+    <clipPath id="window"><rect width="840" height="72" rx="10"/></clipPath>
+    <radialGradient id="sky" r="72%">
+      <stop stop-color="#030a0c"/><stop offset=".5" stop-color="#061b20"/>
+      <stop offset=".8" stop-color="#0c423c"/><stop offset="1" stop-color="#092934"/>
+    </radialGradient>
+    <radialGradient id="horizon">
+      <stop offset=".61" stop-color="#06121f"/><stop offset=".73" stop-color="#0a444a"/>
+      <stop offset=".78" stop-color="#15bb92"/><stop offset=".81" stop-color="#ccfff0"/>
+      <stop offset=".825" stop-color="#34d399" stop-opacity=".55"/><stop offset="1" stop-color="#34d399" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="planet" cx=".12" cy=".05" r=".98">
+      <stop stop-color="#e2fff5"/><stop offset=".32" stop-color="#6bffe1"/>
+      <stop offset=".65" stop-color="#09b493"/><stop offset="1" stop-color="#073044"/>
+    </radialGradient>
+    <linearGradient id="mint" x2=".3" y2="1">
+      <stop stop-color="#d6fff1"/><stop offset=".6" stop-color="#50e6af"/><stop offset="1" stop-color="#09b493"/>
+    </linearGradient>
+    <linearGradient id="tail"><stop stop-color="#d8fff4"/><stop offset="1" stop-color="#34d399" stop-opacity="0"/></linearGradient>
+    <path id="spark" d="M0-5Q.5-.4 4 0Q.5.4 0 5Q-.5.4-4 0Q-.5-.4 0-5"/>
+    <g id="dust" fill="#e1fff8">
+      <path stroke="#8de5d9" stroke-linecap="round" stroke-width="1.7" d="M20 21h0m52 9h0m24-10h0m22 19h0m35 12h0m12-38h0m40 13h0m21 37h0m19-49h0m20 16h0M170 36h0M92 44h0M211 49h0"/>
+      <use href="#spark" x="128" y="23"/><use href="#spark" x="189" y="54"/><use href="#spark" x="36" y="12"/>
+    </g>
+  </defs>
+  <g clip-path="url(#window)">
+    <rect width="840" height="72" fill="url(#sky)"/>
+    <use href="#dust"/><use href="#dust" transform="translate(840 72) rotate(180)"/>
+    <circle cx="22" cy="167" r="172" fill="url(#horizon)"/>
+    <path fill="none" stroke="#8bffda" opacity=".25" d="M-5 86Q184 40 214-4M592 78Q735 65 860 2"/>
+    <g transform="translate(741 32) rotate(-18)">
+      <ellipse rx="44" ry="7" stroke="#34d399" stroke-width="3" fill="none"/>
+      <circle r="19" fill="url(#planet)"/>
+      <path d="M-44 0a44 7 0 0 0 88 0" fill="none" stroke="#aeffea" stroke-width="3"/>
+    </g>
+    <path class="comet" opacity="0" d="M588 42l86-25-85 27Z" fill="url(#tail)"/>
+  </g>
+  <g class="message" font-family="system-ui, sans-serif">
+    <text x="338" y="43" textLength="202" lengthAdjust="spacingAndGlyphs" font-weight="500" font-size="20" fill="#effff9"><tspan fill="#50e6af" font-weight="750">Star</tspan> to stay up to date</text>
+    <g transform="translate(310 35)">
+      <path class="rays" opacity="0" fill="none" stroke="#8bffda" stroke-linecap="round" stroke-width="2" d="M0-20v-6M-16-12l-4-3M16-12l4-3M-18 9l-5 3M1 19v5"/>
+      <path class="star" stroke="#8bffda" stroke-width="2.4" fill="url(#mint)" stroke-linejoin="round" d="M0-15 4.5-5.1 15-3.6 7.3 4 9.3 14 0 9-9.3 14-7.3 4-15-3.6-4.5-5.1Z"/>
+      <g transform="translate(4 2)">
+        <path class="cursor" opacity="0" fill="white" stroke="#061816" stroke-width="1.6" stroke-linejoin="round" d="M0 0l2 17 4-4.3 3.4 6.2 3.5-1.9-3.4-6.2 6-.8Z"/>
+      </g>
+    </g>
   </g>
 </svg>

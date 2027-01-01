@@ -26,6 +26,9 @@ type Result<T> = std::result::Result<T, Failure>;
 // The launcher may open a window of its own first, where the user still has to press Play.
 const STARTED_WITHIN: Duration = Duration::from_secs(180);
 
+/// A game no trainer names a program of is the biggest in its folder once it is this old: a launcher there comes first.
+const SETTLED: Duration = Duration::from_secs(8);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stage {
     Preparing,
@@ -60,6 +63,10 @@ pub struct GameSession {
 }
 
 impl GameSession {
+    fn new(process: Process, exit: agent::Exit, install: Install) -> Self {
+        Self { process, exit: exit.shared(), since: Instant::now(), closed: false, install }
+    }
+
     /// All listeners share one native wait on this process.
     pub fn exited(&self) -> impl Future<Output = ()> + use<> {
         self.exit.clone().map(drop)
@@ -96,23 +103,49 @@ pub async fn start(site: Site, plan: Plan, mut stage: impl FnMut(Stage)) -> Resu
     let rule = rule(&plan.target, &site);
     let build = site.matched.as_ref().and_then(|matched| matched.build);
     let prepared = prepare(&plan, &mut stage).await?;
-    stage(Stage::WaitingForGame);
+    let way = Way { launch: plan.launch, arguments: plan.launch_arguments, within: plan.launch_within, prepared: Some(prepared.as_ref()) };
     // The launch guard stays through attach, including a failed attach.
-    let (process, _ready) = match running(&rule, plan.launch, site.under_way).await? {
-        Some(process) => (process, None),
-        None if site.under_way => (come(&rule).await?, None),
-        None => launch(prepared.as_ref(), &site, rule, plan, &mut stage).await?,
-    };
-    refuse_elevated(&process).await?;
-    let found = process.clone();
-    let mut exit = unblock(move || agent::exit(&[found])).await?;
+    let (process, mut exit, _ready) = reach(&site, rule, way, &mut stage).await?;
     stage(Stage::Attaching);
     let trainer = prepared.attach(process.clone(), build).await?;
     if (&mut exit).now_or_never().is_some() {
         return Err(Failure::new(FailureKind::GameExited));
     }
-    let game = GameSession { process, exit: exit.shared(), since: Instant::now(), closed: false, install: site.install };
-    Ok((game, trainer))
+    Ok((GameSession::new(process, exit, site.install), trainer))
+}
+
+/// The game with no trainer, found running or started. Dropping the future abandons the start.
+pub async fn play(site: Site, launch: Launch, mut stage: impl FnMut(Stage)) -> Result<GameSession> {
+    let rule = rule(&Target { minimum_age: SETTLED, ..Target::default() }, &site);
+    let (process, exit, _) = reach(&site, rule, Way { launch, arguments: None, within: None, prepared: None }, &mut stage).await?;
+    Ok(GameSession::new(process, exit, site.install))
+}
+
+/// How a game that does not run yet is started.
+struct Way<'a> {
+    launch: Launch,
+    arguments: Option<String>,
+    within: Option<Duration>,
+    prepared: Option<&'a dyn Attach>,
+}
+
+/// The game's process, found or started, and its end; with them, what the trainer holds while the game starts.
+async fn reach(
+    site: &Site,
+    rule: Rule,
+    way: Way<'_>,
+    stage: &mut impl FnMut(Stage),
+) -> Result<(Process, agent::Exit, Option<Box<dyn Send>>)> {
+    stage(Stage::WaitingForGame);
+    let (process, ready) = match running(&rule, way.launch, site.under_way).await? {
+        Some(process) => (process, None),
+        None if site.under_way => (come(&rule).await?, None),
+        None => launch(site, rule, way, stage).await?,
+    };
+    refuse_elevated(&process).await?;
+    let found = process.clone();
+    let exit = unblock(move || agent::exit(&[found])).await?;
+    Ok((process, exit, ready))
 }
 
 /// The trainer ready to attach, once no rival of it runs.
@@ -160,21 +193,23 @@ async fn come(rule: &Rule) -> Result<Process> {
 
 /// Starts the game and waits for its process; with it, what `prepared` holds while the game starts.
 async fn launch(
-    prepared: &dyn Attach,
     Site { install, matched, .. }: &Site,
     rule: Rule,
-    plan: Plan,
+    Way { arguments, within, prepared, .. }: Way<'_>,
     stage: &mut impl FnMut(Stage),
 ) -> Result<(Process, Option<Box<dyn Send>>)> {
-    let ready = prepared.before_start(&install.origin, &rule.location).await?;
+    let ready = match prepared {
+        Some(prepared) => prepared.before_start(&install.origin, &rule.location).await?,
+        None => None,
+    };
     stage(Stage::Launching);
     let app = matched.as_ref().and_then(|matched| matched.app.clone());
-    let (origin, location, arguments) = (install.origin.clone(), rule.location.clone(), plan.launch_arguments);
+    let (origin, location) = (install.origin.clone(), rule.location.clone());
     // The launch call holds the stand-in until it returns, even when the run is dropped meanwhile.
     let launched = unblock(move || launchers::start(&origin, &location, app.as_deref(), arguments.as_deref()).map(|on| (ready, on)));
     let (ready, started) = launched.await?;
     stage(Stage::WaitingForGame);
-    let within = plan.launch_within.map_or(STARTED_WITHIN, |own| own.max(STARTED_WITHIN));
+    let within = within.map_or(STARTED_WITHIN, |own| own.max(STARTED_WITHIN));
     if let Some(process) = agent::wait(&rule, within).await? {
         return Ok((process, ready));
     }

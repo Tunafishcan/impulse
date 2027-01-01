@@ -32,6 +32,19 @@ fn the_first_trained_record_wins_then_the_first_import() {
 }
 
 #[test]
+fn a_pick_uses_the_current_offer_and_never_a_removed_trainer() {
+    let mut games = catalog();
+    let selected = games[4].id.clone();
+    let engine = EngineId::new("replacement").unwrap();
+    games[4].trainer.as_mut().unwrap().engine = engine.clone();
+    games.reverse();
+    assert_eq!(Choice::find(&selected, &games, &[]).unwrap().offer.engine, engine);
+    games.iter_mut().find(|game| game.id == selected).unwrap().trainer = None;
+    assert!(Choice::find(&selected, &games, &[]).is_none());
+    assert!(Choice::find(&selected, &[], &[]).is_none());
+}
+
+#[test]
 fn groups_match_single_queries_even_with_repeated_kept_choices_and_disabled_engines() {
     let all = Arc::new(catalog());
     let second = found(Origin::Launcher(StoreId::parse("steam:3").unwrap()), "c:/second", &[(&all[2].id, None)]);

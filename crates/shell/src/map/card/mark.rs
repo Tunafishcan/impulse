@@ -124,7 +124,7 @@ fn axes(window: &mut Window, cx: &mut Context<Card>) -> [Entity<InputState>; 3] 
 fn shown_position(board: &Board, target: &Target) -> Option<[f64; 3]> {
     let (Load::Ready(map), Some(mark)) = (&board.map, board.target_pin(target)) else { return None };
     let frame = map.frame.as_ref()?;
-    Some(mark.position.unwrap_or_else(|| frame.to_game(plane(mark.at), 0.)))
+    Some(mark.position_on(map).unwrap_or_else(|| frame.to_game(plane(mark.at), 0.)))
 }
 
 impl Card {
@@ -183,7 +183,7 @@ impl Card {
     /// With a frame, the typed axes and COPY; without one, a game position as it is.
     fn axes_row(&self, map: &Map, mark: &UserPin, cx: &Context<Self>) -> Option<AnyElement> {
         if map.frame.is_none() {
-            return mark.position.map(|position| self.coordinates(position, cx).into_any_element());
+            return mark.position_on(map).map(|position| self.coordinates(position, cx).into_any_element());
         }
         let tk = tokens(cx);
         let fields = key::MAP_AXES.into_iter().zip(&self.form.axes).map(|(label, field)| {
@@ -228,7 +228,7 @@ impl Card {
         let face = (badge(color, glyph, cx), line);
         let parts = match pack {
             None => self.mark_parts(map, board, mark, face, window, cx),
-            Some(_) => self.pack_pin_parts(mark, face, cx),
+            Some(_) => self.pack_pin_parts(map, mark, face, cx),
         };
         let foot = self.foot(&Place::Mine(mark.id.clone()), map, board, cx);
         Some(self.frame("mark-card", parts, foot, cx))
@@ -268,14 +268,15 @@ impl Card {
     }
 
     /// A pack's pin as its pack has it, and MAKE MY OWN COPY to change it.
-    fn pack_pin_parts(&self, mark: &UserPin, (face, line): (Div, SharedString), cx: &Context<Self>) -> Vec<AnyElement> {
+    fn pack_pin_parts(&self, map: &Map, mark: &UserPin, (face, line): (Div, SharedString), cx: &Context<Self>) -> Vec<AnyElement> {
         let tk = tokens(cx);
         let head = head(self.mark_picture(mark, false, cx), face, title(name(mark.name.clone(), cx), line, cx), self.close_button(cx), cx);
-        let about = (mark.position.is_some() || !mark.description.is_empty() || !mark.media.is_empty()).then(|| {
+        let position = mark.position_on(map);
+        let about = (position.is_some() || !mark.description.is_empty() || !mark.media.is_empty()).then(|| {
             let description =
                 (!mark.description.is_empty()).then(|| text(Text::Body, mark.description.clone(), cx).text_color(tk.color.text_2));
             let media = (!mark.media.is_empty()).then(|| self.mark_strip(mark, false, cx));
-            let at = mark.position.map(|position| self.coordinates(position, cx));
+            let at = position.map(|position| self.coordinates(position, cx));
             v_flex().px(tk.u(3.5)).gap(tk.u(3.)).children(at).children(description).children(media).into_any_element()
         });
         let id = mark.id.clone();

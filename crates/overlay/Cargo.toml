@@ -19,11 +19,14 @@ futures.workspace = true
 log.workspace = true
 overlay-gpu.workspace = true
 overlay-sdk.workspace = true
+parking_lot.workspace = true
 serde = { workspace = true, features = ["derive"] }
 sha2.workspace = true
 
+[build-dependencies]
+overlay-shader.workspace = true
+
 [dev-dependencies]
-parking_lot.workspace = true
 tempfile.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",

@@ -26,6 +26,7 @@ tweak-theme.workspace = true
 tweak-ui = { workspace = true, features = ["video"] }
 updater.workspace = true
 video.workspace = true
+wiki.workspace = true
 
 anyhow.workspace = true
 chrono = { workspace = true, features = ["clock"] }
@@ -42,6 +43,7 @@ resvg.workspace = true
 rustc-hash.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+smallvec.workspace = true
 ttf-parser.workspace = true
 
 [dev-dependencies]

@@ -16,6 +16,7 @@ const t = useT();
         square
         icon="icon-[lucide--star]"
         :pressed="game.favorite"
+        :solid="game.favorite"
         :aria-label="game.favorite ? t('panel-game-unfavorite') : t('panel-game-favorite')"
         :disabled="!online"
         :class="variant === 'ghost' && !game.favorite && 'text-fg-4'"

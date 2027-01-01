@@ -16,7 +16,7 @@ use futures::{
     channel::mpsc,
     future::{Either, select},
 };
-use gpui_kit::{App, AsyncApp, Context, Entity, WeakEntity, px, size};
+use gpui_kit::{App, AsyncApp, Bounds, Context, Entity, WeakEntity, point, px, size};
 use model::CanvasEvent;
 use overlay_window::{Area, HWND, ID3D11Device, place};
 
@@ -24,9 +24,11 @@ use super::{
     Layer, Playing,
     cards::notes::Notes,
     docks::{self, Docks, Spec},
-    in_game::{GLANCE_LAYER, InGame, InGameEvent, NEARBY_LAYER, TOASTS_LAYER, TRACKING_LAYER},
-    layout::{MINIMAP_DOCK, NEARBY_DOCK, TOASTS_DOCK, TRACKING_DOCK},
+    in_game::{GLANCE_LAYER, InGame, InGameEvent, KEYS_LAYER, NEARBY_LAYER, TOASTS_LAYER, TRACKING_LAYER, WHEEL_LAYER},
+    layout::{KEYS_DOCK, MINIMAP_DOCK, NEARBY_DOCK, TOASTS_DOCK, TRACKING_DOCK},
     over::inside,
+    wheel_layout,
+    world::WorldPins,
 };
 use crate::{
     map::{LiveMap, Maps, Nearby},
@@ -45,23 +47,28 @@ enum Route {
 
 const RETRY: Duration = Duration::from_secs(10);
 
-const KINDS: [Kind; 4] = [Kind::Minimap, Kind::Nearby, Kind::Tracking, Kind::Toasts];
+const KINDS: [Kind; 6] = [Kind::Minimap, Kind::Nearby, Kind::Tracking, Kind::Toasts, Kind::Keys, Kind::Wheel];
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     Minimap,
     Nearby,
     Tracking,
     Toasts,
+    Keys,
+    Wheel,
 }
 
 impl Kind {
-    fn dock(self) -> &'static Spec {
-        match self {
+    /// `None`: it stands at the crosshair.
+    fn dock(self) -> Option<&'static Spec> {
+        Some(match self {
             Kind::Minimap => &MINIMAP_DOCK,
             Kind::Nearby => &NEARBY_DOCK,
             Kind::Tracking => &TRACKING_DOCK,
             Kind::Toasts => &TOASTS_DOCK,
-        }
+            Kind::Keys => &KEYS_DOCK,
+            Kind::Wheel => return None,
+        })
     }
 
     /// It shows the live map: while its dock shows, the map follows the player.
@@ -75,6 +82,8 @@ impl Kind {
             Kind::Nearby => NEARBY_LAYER,
             Kind::Tracking => TRACKING_LAYER,
             Kind::Toasts => TOASTS_LAYER,
+            Kind::Keys => KEYS_LAYER,
+            Kind::Wheel => WHEEL_LAYER,
         }
     }
 }
@@ -92,7 +101,7 @@ enum Call {
     Pack {
         game: HWND,
         hwnd: HWND,
-        layout: atlas::Layout,
+        layout: Box<atlas::Layout>,
         route: Route,
     },
     Hide(HWND),
@@ -104,6 +113,7 @@ pub(super) struct Glance {
     live: Entity<LiveMap>,
     nearby: Entity<Nearby>,
     notes: Entity<Notes>,
+    world: Entity<WorldPins>,
     // The toast's MARK FOUND key.
     layer: Entity<Layer>,
     playing: Playing,
@@ -128,13 +138,14 @@ pub(super) struct Glance {
 impl Glance {
     pub fn new(
         layer: &Entity<Layer>,
-        in_game: Entity<InGame>,
         docks: Entity<Docks>,
         maps: Entity<Maps>,
         notes: Entity<Notes>,
+        world: &Entity<WorldPins>,
         settings: &Entity<Settings>,
         cx: &mut Context<Self>,
     ) -> Self {
+        let in_game = layer.read(cx).in_game.clone();
         let live = maps.read(cx).live_map().clone();
         let nearby = live.read(cx).nearby().clone();
         cx.observe(settings, |glance, settings, cx| {
@@ -176,6 +187,7 @@ impl Glance {
         wakes(&nearby, cx);
         wakes(&docks, cx);
         wakes(&rail, cx);
+        wakes(world, cx);
         cx.subscribe(&in_game, |glance, _, event: &InGameEvent, _| {
             match event {
                 // A new canvas is bound anew; a gone one's frame callback draws nothing.
@@ -206,6 +218,7 @@ impl Glance {
             live,
             nearby,
             notes,
+            world: world.clone(),
             layer: layer.clone(),
             playing: Playing::Idle,
             following: false,
@@ -263,20 +276,22 @@ impl Glance {
         let ready = self.live.read(cx).ready(cx) && !off;
         let docks = self.docks.read(cx);
         let due = KINDS.map(|kind| match kind.mapped() {
-            true => ready && docks.is_shown(kind.dock()),
+            true => ready && kind.dock().is_some_and(|dock| docks.is_shown(dock)),
             false => !off,
         });
         let follow = KINDS.into_iter().zip(due).any(|(kind, due)| due && kind.mapped());
         // The open overlay shows the same docks.
         let shown = game.is_some() || self.layer.read(cx).is_over();
         self.follow(shown && follow, cx);
-        let visible = std::array::from_fn::<_, 4, _>(|at| {
+        let visible = std::array::from_fn::<_, { KINDS.len() }, _>(|at| {
             due[at]
                 && match KINDS[at] {
                     Kind::Minimap => self.live.read(cx).placed(),
                     Kind::Nearby => self.nearby.read(cx).popup().is_some(),
                     Kind::Tracking => self.live.read(cx).tracks(cx),
                     Kind::Toasts => !self.notes.read(cx).rail().read(cx).is_empty(),
+                    Kind::Keys => self.world.read(cx).tells_keys(cx),
+                    Kind::Wheel => self.world.read(cx).wheel().is_some(),
                 }
         });
         if self.atlas.as_ref().is_some_and(atlas::Atlas::failed) {
@@ -298,17 +313,28 @@ impl Glance {
         if game.is_none() && visible[0] {
             return self.pause_atlas(cx);
         }
+        // A new window would keep the keys waiting.
+        if allowed && game.is_some() && self.world.read(cx).may_tell_keys(cx) {
+            return if self.atlas.is_some() { self.pause_atlas(cx) } else { Some(Call::Open) };
+        }
         self.stop_atlas(cx);
         None
     }
 
     /// The panes lie in the game's frame as the HUD does.
-    fn layout(&self, game: HWND, size_in_game: Option<(u32, u32)>, visible: [bool; 4], cx: &App) -> Option<atlas::Layout> {
+    fn layout(&self, game: HWND, size_in_game: Option<(u32, u32)>, visible: [bool; KINDS.len()], cx: &App) -> Option<atlas::Layout> {
         let (frame, monitor) = (inside::frame(game, size_in_game)?, place::monitor(game)?);
         let screen = size(px(frame.width as f32 / monitor.scale), px(frame.height as f32 / monitor.scale));
         let places = std::array::from_fn(|at| {
-            let dock = visible[at].then(|| self.docks.read(cx).bounds(KINDS[at].dock(), screen))?;
-            let bounds = docks::below_header(dock).to_device_pixels(monitor.scale);
+            let bounds = match KINDS[at].dock().filter(|_| visible[at]) {
+                Some(dock) => docks::below_header(self.docks.read(cx).bounds(dock, screen)),
+                None if visible[at] => {
+                    let [x, y] = self.world.read(cx).aimed(cx)?.map(|at| px(at as f32 / monitor.scale));
+                    Bounds::centered_at(point(x, y), size(px(wheel_layout::SIDE), px(wheel_layout::SIDE)))
+                }
+                None => return None,
+            };
+            let bounds = bounds.to_device_pixels(monitor.scale);
             let (left, top) = (bounds.origin.x.0, bounds.origin.y.0);
             Some(Area { left, top, width: bounds.size.width.0.max(0) as u32, height: bounds.size.height.0.max(0) as u32 })
         });
@@ -361,7 +387,7 @@ async fn calls(glance: WeakEntity<Glance>, mut woken: mpsc::UnboundedReceiver<()
                     let scale = |window| place::monitor(window).map(|monitor| monitor.scale);
                     let fits = fill(hwnd, layout.host) && scale(hwnd) == scale(game);
                     glance.update(cx, |glance, cx| {
-                        let bound = if fits { glance.bind(layout, route, cx) } else { Err(anyhow::anyhow!("the atlas has another size")) };
+                        let bound = if fits { glance.bind(*layout, route, cx) } else { Err(anyhow::anyhow!("the atlas has another size")) };
                         if let Err(error) = bound {
                             glance.stop_atlas(cx);
                             match route {

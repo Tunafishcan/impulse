@@ -47,7 +47,7 @@ use arm::Press;
 pub use caps::{collection_cap, remark, slot, slot_target, value_cap};
 use capture::Capturing;
 use clash::Clash;
-pub use global_cap::{GlobalCap, caption, key_text, setting};
+pub use global_cap::{GlobalCap, caption, hint, key_text, pin_action, setting};
 pub use scope::hotkeys_scope;
 pub use settings::HotkeySettings;
 

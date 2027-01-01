@@ -1,18 +1,53 @@
-//! The open game's offers: its record's maps, then a linked or matched title's, gathered again as the game, its title,
-//! the language or a source changes.
+//! Desktop and live map offers. A synced tie can outlive the local title link that supplied it.
 
-use client::library::titles::matched;
+use client::library::{GameId, titles::matched};
 use futures::StreamExt;
-use gpui_kit::{Context, Task};
+use gpui_kit::{App, Context, Task};
 use model::{Locale, MapOffer, Ref, Snapshot, SourceId};
+use rustc_hash::FxHashSet;
 
 use super::{Maps, MapsEvent};
 use crate::ui::text::content_locale;
 
+#[derive(Clone, Copy)]
+pub(super) enum Listing {
+    Desktop,
+    Live { located: bool },
+}
+
+fn combined(list: Listing, native: &[MapOffer], discovered: &[MapOffer], ties: Vec<MapOffer>, own: Vec<MapOffer>) -> Vec<MapOffer> {
+    let (native_all, discovered_all) = match list {
+        Listing::Desktop => (true, true),
+        Listing::Live { located } => (located, false),
+    };
+    // A calibration makes a map eligible, but the source knows its current revision.
+    let tied: FxHashSet<_> = ties.iter().map(|offer| offer.id.clone()).collect();
+    let native = native.iter().filter(|offer| native_all || tied.contains(&offer.id));
+    let discovered = discovered.iter().filter(|offer| discovered_all || tied.contains(&offer.id));
+    let mut seen = FxHashSet::default();
+    native.chain(discovered).cloned().chain(ties).chain(own).filter(|offer| seen.insert(offer.id.clone())).collect()
+}
+
 impl Maps {
+    pub(super) fn native<'a>(&self, game: &GameId, cx: &'a App) -> &'a [MapOffer] {
+        let library = self.library.read(cx);
+        let record = library.opened().filter(|opened| opened.id == *game).or_else(|| library.game(game));
+        record.map_or(&[], |record| record.maps())
+    }
+
+    pub(super) fn offers_for(&self, game: &GameId, list: Listing, cx: &App) -> Vec<MapOffer> {
+        let discovered = if self.game.as_ref() == Some(game) { self.discovered.as_slice() } else { &[] };
+        let ties = self.own.calibration_offers(game, &self.registry, matches!(list, Listing::Live { .. }));
+        combined(list, self.native(game, cx), discovered, ties, self.own.of(game))
+    }
+
+    pub(super) fn offer_index(&self, map: &Ref) -> Option<usize> {
+        self.offers.iter().position(|offer| offer.id == *map)
+    }
+
     /// Adds linked maps after the record's. Without a usable link or maps of its own, the game uses a title match
     /// or refreshes titles once per game and locale.
-    pub(super) fn gather(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn gather(&mut self, reselect: bool, cx: &mut Context<Self>) {
         let game = self.library.read(cx).opened().cloned();
         let id = game.as_ref().map(|game| game.id.clone());
         let moved = self.game != id;
@@ -27,7 +62,6 @@ impl Maps {
             self.set_watched(false, cx);
             self.discovered.clear();
         }
-        self.native = game.as_ref().map_or_else(Vec::new, |game| game.maps().to_vec());
         let locale = content_locale(cx);
         let ready = self.titles.read(cx).ready(&locale);
         if !ready && self.asked.as_ref().is_some_and(|(_, asked)| *asked != locale) {
@@ -37,7 +71,7 @@ impl Maps {
         if let Some(game) = game.filter(|_| ready) {
             let titled = self.registry.titled();
             let link = self.library.read(cx).link(&game.id).filter(|title| titled.contains(title.source()));
-            let unmapped = self.native.is_empty();
+            let unmapped = game.maps().is_empty();
             let title = link.or_else(|| matched(&game, self.titles.read(cx).all()).filter(|_| unmapped).map(|title| title.id.clone()));
             let asked = (title, locale);
             if self.asked.as_ref() != Some(&asked) {
@@ -57,7 +91,13 @@ impl Maps {
                 self.asked = Some(asked);
             }
         }
-        self.list(!moved, cx);
+        self.follow_minimap(reselect, cx);
+        self.list_desktop(!moved, cx);
+    }
+
+    pub(super) fn refresh_offers(&mut self, reselect: bool, cx: &mut Context<Self>) {
+        self.follow_minimap(reselect, cx);
+        self.list_desktop(true, cx);
     }
 
     fn discover(&self, title: &Ref, locale: &Locale, cx: &mut Context<Self>) -> Task<()> {
@@ -67,7 +107,7 @@ impl Maps {
                 let (Snapshot::Cached(Some(offers)) | Snapshot::Fresh(Ok(offers))) = snapshot else { continue };
                 let listed = maps.update(cx, |maps, cx| {
                     maps.discovered = offers;
-                    maps.list(true, cx);
+                    maps.refresh_offers(false, cx);
                 });
                 if listed.is_err() {
                     return;
@@ -79,15 +119,15 @@ impl Maps {
     /// The map owed is chosen once listed; else the chosen one stays where it moved; gone, or another game's, the first
     /// is. `same`: still the shown game's list, so an open map gone or in a new revision loads again; a closed one does
     /// at its next `open`.
-    pub(super) fn list(&mut self, same: bool, cx: &mut Context<Self>) {
-        let offers: Vec<MapOffer> = self.native.iter().chain(&self.discovered).cloned().collect();
+    fn list_desktop(&mut self, same: bool, cx: &mut Context<Self>) {
+        let offers = self.game.as_ref().map_or_else(Vec::new, |game| self.offers_for(game, Listing::Desktop, cx));
         if same && offers == self.offers {
             return;
         }
         let old_name = self.offers.get(self.chosen).map(|offer| offer.name.clone());
         let shown = self.offers.get(self.chosen).map(|offer| (offer.id.clone(), offer.revision.clone()));
         self.offers = offers;
-        let listed = |id: &Ref| self.offers.iter().position(|offer| offer.id == *id);
+        let listed = |id: &Ref| self.offer_index(id);
         let owed = self.owed.as_ref().and_then(listed);
         let at = owed.or_else(|| shown.as_ref().filter(|_| same).and_then(|(id, _)| listed(id))).unwrap_or(0);
         let stale = shown.is_some_and(|shown| self.offers.get(at).is_none_or(|offer| (&offer.id, &offer.revision) != (&shown.0, &shown.1)));
@@ -139,7 +179,7 @@ impl Maps {
             cx.emit(crate::map::MapChange::Content);
             cx.emit(MapsEvent::Retile);
         }
-        self.gather(cx);
+        self.gather(false, cx);
         if changed
             && self.data_wanted(cx)
             && self.board.read(cx).id().is_none()
@@ -148,5 +188,31 @@ impl Maps {
             self.choose(self.chosen, cx);
         }
         cx.emit(crate::map::MapChange::Offers);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tie_is_a_fallback_on_both_boards_but_the_source_supplies_the_revision() {
+        let offer = |id: &str, revision: &str| MapOffer {
+            id: Ref::parse(id).unwrap(),
+            name: id.into(),
+            thumbnail: None,
+            revision: Some(revision.into()),
+        };
+        let native = [offer("test:native", "a"), offer("test:both", "a")];
+        let discovered = [offer("test:both", "b"), offer("test:linked", "b"), offer("test:other", "b")];
+        let ties = [offer("test:both", "old"), offer("test:linked", "old"), offer("test:remote", "old")];
+        let own = offer("own:mine", "1");
+        let list = |target| combined(target, &native, &discovered, ties.to_vec(), vec![own.clone()]);
+        let [a, b] = &native;
+        let [_, linked, other] = &discovered;
+        let remote = &ties[2];
+        assert_eq!(list(Listing::Desktop), [a, b, linked, other, remote, &own].map(Clone::clone));
+        assert_eq!(list(Listing::Live { located: true }), [a, b, linked, remote, &own].map(Clone::clone));
+        assert_eq!(list(Listing::Live { located: false }), [b, linked, remote, &own].map(Clone::clone));
     }
 }

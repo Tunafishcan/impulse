@@ -43,7 +43,7 @@ impl Render for CompareBar {
                 bar.board.update(cx, |board, cx| board.set_compare(None, cx));
             }),
         );
-        div().flex().justify_center().child(
+        div().w_full().flex().justify_center().child(
             h_flex()
                 .occlude()
                 .gap(tk.u(1.5))

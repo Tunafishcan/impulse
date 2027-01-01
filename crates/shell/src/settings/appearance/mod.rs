@@ -9,7 +9,7 @@ mod fonts;
 mod rows;
 mod stage;
 
-use gpui_kit::{App, Context, Div, IntoElement, div, prelude::*};
+use gpui_kit::{Context, Div, IntoElement, div, prelude::*};
 use tweak_theme::{ACCENTS, Accent, Knobs, Oklch, RADIUS, Stage, TEXT};
 use tweak_ui::{
     Role, hsla, look,
@@ -23,7 +23,7 @@ use super::{
     index::{Fold, section},
 };
 use crate::ui::{key, text::t};
-use advanced::{LOOK_COLORS, LOOK_CONTRAST, LOOK_FILE, LOOK_GROUND, LOOK_LIFT, LOOK_NOSE, LOOK_POP_LIFT, LOOK_TINT};
+use advanced::{LOOK_FILE, LOOK_NOSE};
 pub(super) use fields::LookFields;
 pub(super) use fonts::Matches;
 use fonts::{LOOK_FONT, LOOK_MONO};
@@ -47,21 +47,18 @@ const LOOK_SPEED: Setting = Setting::new(key::LOOK_SPEED, key::LOOK_SPEED_HINT).
 const LOOK_SMOOTH: Setting = Setting::new(key::LOOK_SMOOTH, key::LOOK_SMOOTH_HINT).under(key::LOOK_MOTION);
 
 impl SettingsView {
-    /// Its settings for the search, in the order drawn.
-    pub(super) fn appearance_listed() -> Vec<Setting> {
-        vec![
-            LOOK_PRESET,
-            LOOK_STYLE,
-            LOOK_MODE,
-            ACCENT,
-            LOOK_CONTRAST,
-            LOOK_GROUND,
-            LOOK_LIFT,
-            LOOK_POP_LIFT,
-            LOOK_TINT,
-            LOOK_COLORS,
-            LOOK_SURFACE,
-            LOOK_STAGE,
+    pub(super) fn appearance_listed(knobs: &Knobs) -> Vec<Setting> {
+        let mut rows = vec![LOOK_PRESET, LOOK_STYLE];
+        if knobs.stage.fixed_mode().is_none() {
+            rows.push(LOOK_MODE);
+        }
+        rows.push(ACCENT);
+        advanced::list_color(knobs, &mut rows);
+        rows.push(LOOK_SURFACE);
+        rows.extend(advanced::detail_settings(knobs));
+        rows.push(LOOK_STAGE);
+        stage::list(knobs.stage, &mut rows);
+        rows.extend([
             LOOK_DENSITY,
             LOOK_TEXT,
             LOOK_RADIUS,
@@ -76,11 +73,8 @@ impl SettingsView {
             LOOK_FONT,
             LOOK_MONO,
             LOOK_FILE,
-        ]
-    }
-
-    pub(super) fn has_row(of: &Setting, cx: &App) -> bool {
-        of.title != key::LOOK_MODE || look::knobs(cx).stage.fixed_mode().is_none()
+        ]);
+        rows
     }
 
     pub(super) fn appearance(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -91,7 +85,7 @@ impl SettingsView {
             .child(item(&LOOK_PRESET, cx).child(self.save_field(cx)))
             .child(self.cards(cx))
             .child(self.knob(&LOOK_STYLE, knobs.style, |k, v| k.style = v, cx))
-            .when(Self::has_row(&LOOK_MODE, cx), |group| group.child(self.knob(&LOOK_MODE, knobs.mode, |k, v| k.mode = v, cx)));
+            .when(knobs.stage.fixed_mode().is_none(), |group| group.child(self.knob(&LOOK_MODE, knobs.mode, |k, v| k.mode = v, cx)));
         let color = section(key::LOOK_COLOR, cx).child(item(&ACCENT, cx).child(self.accents(&knobs, cx))).child(self.fold(
             "look-color",
             key::LOOK_ADVANCED,
@@ -103,8 +97,8 @@ impl SettingsView {
             .child(self.knob(&LOOK_SURFACE, knobs.surface, |k, v| k.surface = v, cx))
             .children(self.details(&knobs, cx))
             .child(item(&LOOK_STAGE, cx).child(self.stage_menu(knobs.stage, cx)))
-            .when(matches!(knobs.stage, Stage::Image | Stage::Video), |group| group.child(self.file(&knobs, cx)))
-            .when(matches!(knobs.stage, Stage::Image | Stage::Video | Stage::Artwork), |group| group.children(self.backdrop(&knobs, cx)));
+            .when(stage::has_file(knobs.stage), |group| group.child(self.file(&knobs, cx)))
+            .when(stage::has_backdrop(knobs.stage), |group| group.children(self.backdrop(&knobs, cx)));
         let layout = section(key::LOOK_LAYOUT, cx)
             .child(self.knob(&LOOK_DENSITY, knobs.density, |k, v| k.density = v, cx))
             .child(self.slider(&LOOK_TEXT, knobs.text, TEXT, 1, |k, v| k.text = v, cx))
@@ -188,5 +182,26 @@ impl SettingsView {
                 }
             });
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tweak_theme::Surface;
+
+    use super::*;
+
+    #[test]
+    fn appearance_search_only_targets_controls_available_for_the_current_look() {
+        let rows = |stage, surface| SettingsView::appearance_listed(&Knobs { stage, surface, ..Knobs::default() });
+        let video = rows(Stage::Video, Surface::Glass);
+        let image = rows(Stage::Image, Surface::Flat);
+        let snow = rows(Stage::Snow, Surface::Flat);
+        let has = |rows: &[Setting], key| rows.iter().any(|row| row.title == key);
+        assert!(has(&video, key::LOOK_FPS) && !has(&video, key::LOOK_BLUR));
+        assert!(has(&image, key::LOOK_BLUR) && !has(&image, key::LOOK_FPS));
+        assert!(has(&image, key::LOOK_MEDIA) && !has(&snow, key::LOOK_MODE) && !has(&snow, key::LOOK_MEDIA));
+        assert!(!has(&image, key::LOOK_VEIL));
+        assert_eq!(video.iter().find(|row| row.title == key::LOOK_LENS).unwrap().fold, Some(Fold::Details));
     }
 }

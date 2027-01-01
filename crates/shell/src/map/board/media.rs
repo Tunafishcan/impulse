@@ -70,7 +70,7 @@ impl Board {
         Some(Target { map: map.clone(), id: None })
     }
 
-    pub(super) fn target(&self, id: Rc<str>) -> Option<Target> {
+    pub(in crate::map) fn target(&self, id: Rc<str>) -> Option<Target> {
         let target = Target { map: self.id.clone()?, id: Some(id) };
         self.holds(&target).then_some(target)
     }

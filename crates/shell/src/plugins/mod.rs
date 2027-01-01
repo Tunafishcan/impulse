@@ -27,10 +27,8 @@ pub struct Plugins {
 }
 
 impl Plugins {
-    pub fn new(plugins: Arc<client::plugins::Plugins>, cx: &mut Context<Self>) -> Self {
-        let mut this = Self { plugins, list: Arc::default(), revision: 0, order: 0, approval: None, failure: None, busy: false };
-        this.refresh(cx);
-        this
+    pub fn new(plugins: Arc<client::plugins::Plugins>) -> Self {
+        Self { plugins, list: Arc::default(), revision: 0, order: 0, approval: None, failure: None, busy: false }
     }
 
     pub fn list(&self) -> &[Installed] {

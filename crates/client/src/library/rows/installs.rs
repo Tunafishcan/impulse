@@ -51,6 +51,8 @@ struct Kept {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     anti_cheat: Vec<String>,
     matches: Vec<KeptMatch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unread: Option<String>,
 }
 
 // The file's names, apart from the enum's: a rename in code never empties a kept list.
@@ -120,6 +122,7 @@ impl Kept {
             icon: text(&install.art.icon),
             anti_cheat: install.anti_cheat.iter().filter_map(|of| Some(TAGS.iter().find(|(tag, _)| tag == of)?.1.to_owned())).collect(),
             matches: matches.collect(),
+            unread: found.unread.clone(),
         })
     }
 
@@ -138,14 +141,19 @@ impl Kept {
             let via = m.via.as_deref().and_then(StoreId::parse);
             Some(Match { record: Ref::parse(&m.record)?, build: m.build, app: m.app.clone(), via })
         };
-        Some(Found { install, matches: self.matches.iter().filter_map(matched).collect() })
+        Some(Found { install, matches: self.matches.iter().filter_map(matched).collect(), unread: self.unread.clone() })
     }
 }
 
 /// The last scan's installs; `None` before a first scan completed (blocking).
 pub(in crate::library) fn kept(paths: &Paths) -> Option<(Vec<Found>, BTreeSet<GameId>)> {
-    let scan = Stored::<Installs>::load(paths.installs());
-    Some((scan.found.as_ref()?.iter().filter_map(Kept::found).collect(), scan.members.clone()))
+    Stored::<Installs>::load(paths.installs()).unpack()
+}
+
+impl Installs {
+    fn unpack(&self) -> Option<(Vec<Found>, BTreeSet<GameId>)> {
+        Some((self.found.as_ref()?.iter().filter_map(Kept::found).collect(), self.members.clone()))
+    }
 }
 
 /// The last scan's installs gone from the list, each with the one install new in `now` that it is: the same record's in
@@ -153,6 +161,9 @@ pub(in crate::library) fn kept(paths: &Paths) -> Option<(Vec<Found>, BTreeSet<Ga
 /// (blocking: a folder check per install new or gone). A folder whose parent is not there either (a drive or volume
 /// unplugged) moves nothing, nor two candidates either way.
 pub(in crate::library) fn moved(before: &[Found], now: &[Found]) -> Vec<(GameId, GameId)> {
+    if before.is_empty() || now.is_empty() {
+        return Vec::new();
+    }
     let ids = |list: &[Found]| list.iter().map(|found| GameId::of(&found.install)).collect::<HashSet<_>>();
     let (was, is) = (ids(before), ids(now));
     let mut new = HashMap::<GameId, &Found>::new();
@@ -188,9 +199,13 @@ fn left(location: &Path) -> bool {
     matches!(location.try_exists(), Ok(false)) && parent.is_some_and(|parent| matches!(parent.try_exists(), Ok(true)))
 }
 
-/// Whether `found` is what the last scan kept (blocking).
-pub(super) fn unchanged(paths: &Paths, found: &[Found]) -> bool {
-    Stored::<Installs>::load(paths.installs()).found == Some(Kept::all(found))
+/// A probe compares the saved rows before decoding their paths and matches.
+pub(super) fn baseline(paths: &Paths, found: &[Found], only_changed: bool) -> Option<(Vec<Found>, BTreeSet<GameId>)> {
+    let scan = Stored::<Installs>::load(paths.installs());
+    if only_changed && scan.found == Some(Kept::all(found)) {
+        return None;
+    }
+    Some(scan.unpack().unwrap_or_default())
 }
 
 /// Keeps `found` for the next start; an unchanged list is not written again (blocking).
@@ -238,12 +253,16 @@ mod tests {
         let matches = vec![matched("wand:1", Some(1793791052), Some("NoEAC")), matched("wand:2", None, None), through];
         keep(
             &paths,
-            &[Found { install: install.clone(), matches: matches.clone() }, Found { install: install.clone(), matches: Vec::new() }],
+            &[
+                Found { install: install.clone(), matches: matches.clone(), unread: None },
+                Found { install: install.clone(), matches: Vec::new(), unread: Some("metro.exe".into()) },
+            ],
             &BTreeSet::new(),
         );
         let (again, _) = kept(&paths).unwrap();
         assert_eq!((&again[0].install, &again[0].matches), (&install, &matches));
         assert!(again[1].matches.is_empty(), "an install no record names is kept too");
+        assert_eq!(again[1].unread.as_deref(), Some("metro.exe"));
 
         fs::write(paths.installs(), r#"{"version": 2, "installs": [{"game": "wand:1"}]}"#).unwrap();
         assert!(kept(&paths).is_none());

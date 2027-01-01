@@ -10,7 +10,7 @@ use crate::{
         listing::Search,
         state::{
             Link, PackFile, PackInfo, PackShare, PinEdit, Saved, View,
-            tests::{id, map, pin},
+            tests::{id, map, pin, tied},
         },
     },
     storage::temp_paths,
@@ -29,7 +29,7 @@ fn project(content: &Content) -> (MapIndex, MapScene) {
 #[test]
 fn only_a_plane_mark_can_use_the_players_height() {
     let mut m = map();
-    m.frame = Some(model::Frame { axes: [0, 2, 1], origin: Point { x: 0.5, y: 0.5 }, scale: (1., -1.) });
+    m.frame = Some(model::Frame::straight([0, 2, 1], Point { x: 0.5, y: 0.5 }, (1., -1.)));
     m.pins = vec![pin("plane"), pin("exact"), pin("partial")];
     m.pins[1].position = Some([1., 2., 3.]);
     m.pins[2].position = Some([1., f64::NAN, 3.]);
@@ -42,6 +42,23 @@ fn only_a_plane_mark_can_use_the_players_height() {
     assert_eq!(capability(1), Some(MapTeleport::Position));
     assert_eq!(capability(2), None);
     assert_eq!(capability(3), Some(MapTeleport::NeedsHeight));
+}
+
+#[test]
+fn the_panel_shares_the_picture_point_but_not_another_games_coordinates() {
+    let a = Rc::new(tied("a", 0.5));
+    let b = Rc::new(tied("b", -0.5));
+    let mut saved = Saved::default();
+    saved.add_pin(Point { x: 0.5, y: 0.5 }, Some((&a, [0., 0., 7.])), String::new(), None);
+    let card = |map| {
+        let current = content(map, &saved);
+        let (index, scene) = project(&current);
+        assert_eq!(scene.pins[0].at, (0.5, 0.5));
+        index.card(&current, 0).unwrap()()
+    };
+    let (here, there) = (card(&a), card(&b));
+    assert_eq!((here.position, here.teleport), (Some([Some(0.), Some(0.), Some(7.)]), Some(MapTeleport::Position)));
+    assert_eq!((there.position, there.teleport), (None, Some(MapTeleport::NeedsHeight)));
 }
 
 #[test]
@@ -69,7 +86,7 @@ fn duplicate_occurrences_and_a_copy_have_distinct_handles_but_one_mark() {
     let marked = content(&m, &saved);
     assert_eq!(block_on(index.progress(&marked)).as_deref(), Some("Cw=="));
     assert_eq!(index.place(&marked, 4), Some(&Place::Mine(loose.clone())));
-    saved.move_pin(&copy, Point { x: 0.2, y: 0.6 }, None);
+    saved.move_pin(&copy, Point { x: 0.2, y: 0.6 }, &m);
     let moved = content(&m, &saved);
     assert!(index.card(&moved, 3).is_none());
     assert!(block_on(index.progress(&moved)).is_none());
@@ -156,7 +173,7 @@ fn only_opted_in_cards_resolve_their_own_ordered_attachments() {
 #[test]
 fn scene_and_card_do_not_serialize_resolvers_or_private_attachments() {
     let mut m = map();
-    m.tile_sets[0].tiles.template = "private-tiles".into();
+    m.tile_sets[0].tiles.template = Some("private-tiles".into());
     m.categories[0].groups[0].id = "private-group".into();
     let mut shown = pin("private-id");
     shown.description = "Follow [steps](pin:private-id) to ![gate](https://private.test/file).\n\n**South**\n\n<https://private.test>\n\n<img src='private'>".into();
@@ -243,7 +260,7 @@ fn a_short_ring_does_not_drop_the_map_and_card_tables_keep_their_cells() {
 fn a_tile_is_in_grid_and_in_coverage_before_the_row_flips() {
     let mut m = map();
     m.tile_sets[0].tiles = model::Tiles {
-        template: "{z}/{x}/{y}".into(),
+        template: Some("{z}/{x}/{y}".into()),
         flipped: true,
         size: 256,
         min_zoom: 1,

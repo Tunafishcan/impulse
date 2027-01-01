@@ -64,7 +64,7 @@ function submit(): void {
         <TwButton
             v-if="control.once || control.apply"
             tone="accent"
-            size="lg"
+            class="touch-row"
             :label="control.once ? t('panel-control-send') : control.add ? t('panel-control-add') : t('panel-control-apply')"
             :disabled="disabled || draft === null"
             @click="submit" />

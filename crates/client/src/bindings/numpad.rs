@@ -3,7 +3,7 @@
 use model::{Cheat, Chord, Ref, Trigger};
 
 use super::{
-    Global, Store,
+    Store,
     layer::{Kept, Record, slot_key},
 };
 
@@ -101,7 +101,7 @@ impl Store {
 
     /// Each numpad slot and its first move no other hotkey fires with, the moves before it counted.
     fn plan(&self, cheats: &[Cheat], slots: &[Vec<Option<Chord>>]) -> Vec<(String, Chord)> {
-        let globals: Vec<_> = Global::ALL.into_iter().filter_map(|global| self.global(global).map(Trigger::Key)).collect();
+        let globals: Vec<_> = self.globals().map(|(_, trigger)| trigger).collect();
         let mut held: Vec<Option<Chord>> = slots.iter().flatten().copied().collect();
         let mut plan = Vec::new();
         let at = cheats.iter().zip(slots).flat_map(|(cheat, row)| (0..row.len()).map(move |slot| (cheat, slot)));
@@ -126,7 +126,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        bindings::{Choice, Target},
+        bindings::{Choice, Global, Target},
         storage::temp_paths,
     };
 

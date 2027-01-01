@@ -13,7 +13,7 @@
         "lint": "biome check .",
         "check": "biome check --write .",
         "test": "vitest run",
-        "demo-theme": "node demo/themes.ts && biome format --write demo/themes.json",
+        "demo-theme": "cargo run -q -p checks --example demo_themes && biome format --write demo/themes.json",
         "demo-terrain": "uv run --no-project --with pillow python -I demo/terrain.py",
         "verify": "vue-tsc --noEmit && biome check . && vite build && vitest run"
     },

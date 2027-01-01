@@ -31,6 +31,8 @@ pub use stores::{Store, steam::hero as steam_hero, store_icon, store_name};
 pub struct Found {
     pub install: Install,
     pub matches: Vec<Match>,
+    /// With no match: the version file, missing or unreadable here, of a record with a trainer. A native Linux build has none.
+    pub unread: Option<String>,
 }
 
 /// Every launcher's installs, with the records of `games` each is (blocking: registry and file reads).

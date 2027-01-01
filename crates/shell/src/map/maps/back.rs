@@ -17,9 +17,9 @@ pub(super) struct Back {
 
 impl Maps {
     pub fn teleport_back(&mut self, cx: &mut Context<Self>) {
-        let Some((_, run)) = self.runs.read(cx).live_run() else { return };
-        let Some(back) = self.back.filter(|back| run.tracker.as_ref().map(Entity::entity_id) == Some(back.run)) else { return };
-        let session = run.session.clone();
+        let Some(trainer) = self.runs.read(cx).live_run().and_then(|(_, run)| run.trainer) else { return };
+        let Some(back) = self.back.filter(|back| trainer.tracker.as_ref().map(Entity::entity_id) == Some(back.run)) else { return };
+        let session = trainer.session;
         let epoch = Arc::downgrade(&self.epoch);
         cx.spawn(async move |maps, cx| {
             if let Err(e) = session.teleport(back.from, &move || epoch.strong_count() > 0).await {
@@ -39,7 +39,7 @@ impl Maps {
 
     /// A board's teleport landed: none to undo without a fix of where it started.
     pub(super) fn landed(&mut self, from: Option<[f64; 3]>, to: [f64; 3], cx: &App) {
-        let run = self.runs.read(cx).live_run().and_then(|(_, run)| run.tracker.as_ref()).map(Entity::entity_id);
+        let run = self.runs.read(cx).live_run().and_then(|(_, run)| run.trainer?.tracker).map(|tracker| tracker.entity_id());
         self.back = from.zip(run).map(|(from, run)| Back { run, from, to });
     }
 }

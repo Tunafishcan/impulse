@@ -59,6 +59,8 @@ impl Overlay {
             Global::TeleportNearby => &self.teleport_nearby,
             Global::TeleportBack => &self.teleport_back,
             Global::TrackNext => &self.track_next,
+            // Younger than these files.
+            _ => &None,
         }
     }
 
@@ -68,16 +70,16 @@ impl Overlay {
 
     /// The key it gave `global`: a default gave way to a key the user held elsewhere.
     fn key(&self, global: Global) -> Option<Key> {
-        let overlay = self.saved_key(Global::Overlay).unwrap_or(Global::Overlay.default_key());
-        if global.required() {
-            return Some(overlay);
+        let overlay = self.saved_key(Global::Overlay).or(Global::Overlay.default_key());
+        if global == Global::Overlay {
+            return overlay;
         }
         if self.saved(global).as_ref().is_some_and(Vec::is_empty) {
             return None;
         }
         let default = global.default_key();
-        let elsewhere = Global::ALL.into_iter().any(|other| !other.required() && other != global && self.saved_key(other) == Some(default));
-        self.saved_key(global).or_else(|| (default != overlay && !elsewhere).then_some(default))
+        let elsewhere = Global::ALL.into_iter().any(|other| !other.required() && other != global && self.saved_key(other) == default);
+        self.saved_key(global).or_else(|| default.filter(|_| default != overlay && !elsewhere))
     }
 }
 
@@ -93,7 +95,7 @@ pub(super) fn take_over(paths: &Paths) -> Option<Saved> {
     let mut global = Layer::default();
     for each in Global::ALL {
         let kept = match overlay.key(each) {
-            Some(key) if key == each.default_key() => continue,
+            key if key == each.default_key() => continue,
             Some(key) => Kept::bound(key.vks()),
             None => Kept::Unbound,
         };
@@ -129,14 +131,14 @@ mod tests {
     #[test]
     fn a_fresh_overlay_file_gives_each_its_default() {
         let saved = overlay("{}");
-        assert_eq!(Global::ALL.map(|each| saved.key(each)), Global::ALL.map(|each| Some(each.default_key())));
+        assert_eq!(Global::ALL.map(|each| saved.key(each)), Global::ALL.map(Global::default_key));
     }
 
     #[test]
     fn a_pin_here_key_of_0_7_stays_with_the_shot_and_an_empty_one_is_none() {
         let saved = overlay(r#"{"pin_here":[162,160,75],"zoom_in":[]}"#);
         assert_eq!(saved.key(Global::PinShot), Key::from_vks([162, 160, 75]));
-        assert_eq!(saved.key(Global::PinHere), Some(Global::PinHere.default_key()));
+        assert_eq!(saved.key(Global::PinHere), Global::PinHere.default_key());
         assert_eq!(saved.key(Global::ZoomIn), None);
     }
 
@@ -144,9 +146,9 @@ mod tests {
     fn a_default_the_user_held_elsewhere_stays_off() {
         // Ctrl, Shift and "=": the zoom-in default, saved as the minimap's key.
         let held = overlay(r#"{"minimap":[162,160,187]}"#);
-        assert_eq!(held.key(Global::Minimap), Some(Global::ZoomIn.default_key()));
+        assert_eq!(held.key(Global::Minimap), Global::ZoomIn.default_key());
         assert_eq!(held.key(Global::ZoomIn), None);
-        assert_eq!(held.key(Global::ZoomOut), Some(Global::ZoomOut.default_key()));
+        assert_eq!(held.key(Global::ZoomOut), Global::ZoomOut.default_key());
         assert_eq!(overlay(r#"{"hotkey":[162,160,189]}"#).key(Global::ZoomOut), None);
     }
 
@@ -162,7 +164,7 @@ mod tests {
         let layer = &saved.trainers[&Ref::parse("s:g").unwrap()];
         assert_eq!(layer.kept("a/0", 0), Some(&Kept::Unbound));
         assert_eq!(layer.chord("a/1", 0, None), Chord::from_vks(&[17, 113]));
-        assert_eq!(saved.global.key("overlay", Global::Overlay.default_key()), Key::from_vks([162, 164, 79]));
+        assert_eq!(saved.global.key(Global::Overlay), Key::from_vks([162, 164, 79]));
         assert_eq!(saved.global.kept("minimap", 0), Some(&Kept::Unbound));
         assert_eq!(saved.global.kept("zoom-in", 0), None, "a default stays the base's");
         assert_eq!(fs::read_to_string(paths.hotkeys()).unwrap(), hotkeys, "never written");

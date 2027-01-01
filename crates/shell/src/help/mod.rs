@@ -1,50 +1,58 @@
-//! HELP: the tours the kit's runner plays over the window and the answers, found in one dialog; the onboarding tour
-//! runs by itself once on a fresh install, the map's from the map.
+//! HELP: the wiki and the tours the kit's runner plays over the window, in one dialog; the onboarding tour runs by
+//! itself once on a fresh install, the map's from the map.
 
+mod buttons;
 mod guide;
+mod manual;
+mod search;
 mod tours;
-mod view;
 
-use gpui_kit::{App, AppContext, Context, Deferred, Entity, Subscription, Window, component::input::InputState};
+use gpui_kit::{App, AppContext, Context, Deferred, Entity, WeakEntity, Window};
 use tweak_ui::{
     tour::{Tour, Tours},
     widgets::{DialogHandle, Dialogs},
 };
 
+use wiki::{Page, Place};
+
 use crate::{
-    settings::Settings,
+    search::Provider,
+    settings::{Settings, SettingsTab},
     ui::{
-        dialog::{Kept, listed, show},
-        input::filter_input,
+        dialog::{Kept, paged, show},
         key, redraw_on,
+        text::Texts,
     },
 };
 pub use guide::Bridge;
+use manual::Manual;
+
+/// Opens a page of Settings over HELP: `Page`'s to do.
+pub type OpenSettings = Box<dyn Fn(SettingsTab, &mut Window, &mut App)>;
+
+/// The wiki in the user's language.
+fn pages(cx: &App) -> &'static [Page] {
+    wiki::pages(cx.global::<Texts>().language().tag)
+}
 
 pub struct Help {
     tours: Entity<Tours>,
     settings: Entity<Settings>,
     /// A fresh install whose onboarding has not run.
     onboard: bool,
-    open: Option<Open>,
+    manual: Entity<Manual>,
     dialog: Option<DialogHandle>,
 }
 
-/// The dialog's state while it is up.
-struct Open {
-    filter: Entity<InputState>,
-    /// The answer unfolded, by its place in `ANSWERS`.
-    unfolded: Option<usize>,
-    _typed: Subscription,
-}
-
 impl Help {
-    pub fn new(bridge: Bridge, settings: Entity<Settings>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(bridge: Bridge, open: OpenSettings, settings: Entity<Settings>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let tours = cx.new(|cx| Tours::new(bridge, window, cx));
         // Whoever reads `touring` observes HELP.
         redraw_on(&[&tours], cx);
         let onboard = settings.read(cx).first_start();
-        Self { tours, settings, onboard, open: None, dialog: None }
+        let help = cx.weak_entity();
+        let manual = cx.new(|cx| Manual::new(help, open, window, cx));
+        Self { tours, settings, onboard, manual, dialog: None }
     }
 
     /// The runner, over everything the window draws.
@@ -56,9 +64,18 @@ impl Help {
         if self.dialog.is_open(cx) {
             return;
         }
-        let (filter, typed) = filter_input(key::HELP_FILTER, window, cx);
-        self.open = Some(Open { filter, unfolded: None, _typed: typed });
-        self.dialog = show(listed(key::HELP, 560., cx.entity(), cx), window, cx);
+        self.dialog = show(paged(key::HELP, self.manual.clone(), cx), window, cx);
+        self.manual.update(cx, |manual, cx| manual.begin(window, cx));
+    }
+
+    fn open_at(&mut self, place: Place, window: &mut Window, cx: &mut Context<Self>) {
+        self.open(window, cx);
+        self.manual.update(cx, |manual, cx| manual.show(place, window, cx));
+    }
+
+    /// Its share of the search everywhere.
+    pub fn finds(help: WeakEntity<Self>) -> Box<dyn Provider> {
+        Box::new(search::Finds(help))
     }
 
     /// The startup notices are gone: a fresh install's onboarding runs, once, with no way out but its end.

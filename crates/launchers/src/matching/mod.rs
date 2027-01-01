@@ -54,7 +54,8 @@ pub(crate) fn launched(games: &[Game], by_store_id: &ByStoreId, discovered: &[In
         .filter(|(at, (_, matches))| shown(*at, matches))
         .map(|(at, (install, matches))| {
             let exes: Vec<&str> = matches.iter().filter_map(|(game, _)| game.exe.as_deref()).collect();
-            Found { install: settled(joined(install, &donors[at]), &exes), matches: ranked(matches) }
+            let unread = if matches.is_empty() { unread(install, &donors[at], by_store_id) } else { None };
+            Found { install: settled(joined(install, &donors[at]), &exes), matches: ranked(matches), unread }
         })
         .collect();
     log::debug!("final paths and anti-cheat: {} installs read in {:?}", out.len(), started.elapsed());
@@ -110,6 +111,13 @@ fn best<'a>(games: &'a [Game], installs: &[&Install], by_store_id: &ByStoreId<'a
         }
     }
     best
+}
+
+/// `Found::unread` of an install no record matched, `others` being the other launchers' at its location.
+fn unread(install: &Install, others: &[&Install], by_store_id: &ByStoreId) -> Option<String> {
+    let ids = store_ids(install).chain(others.iter().flat_map(|other| store_ids(other)));
+    let mut games = ids.filter_map(|id| by_store_id.get(store_key(id.as_str()).as_ref())).flatten().filter(|game| game.trainer.is_some());
+    games.find(|game| game.exe.is_some() && matched(game, install).build.is_none())?.exe.clone()
 }
 
 /// The records of the store id `id`: a game's editions, or a collection's games. A record of the same files gives way to

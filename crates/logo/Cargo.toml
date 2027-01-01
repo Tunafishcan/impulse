@@ -8,4 +8,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-tiny-skia = { workspace = true, features = ["std", "simd", "png-format"] }
+resvg.workspace = true
+tweak-theme.workspace = true

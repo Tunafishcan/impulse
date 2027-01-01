@@ -25,6 +25,18 @@ pub(super) fn group(
     text(count, center, LabelStyle { height: look.count_size, color: mark.opacity(alpha), shadow: false }, look, window, cx);
 }
 
+/// A place told by the user: its number.
+pub(in crate::map::stage) fn number(
+    number: SharedString,
+    center: gpui_kit::Point<Pixels>,
+    color: Hsla,
+    look: &PaintLook,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    text(number, center, LabelStyle { height: look.count_size, color, shadow: false }, look, window, cx);
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct LabelStyle {
     pub height: Pixels,

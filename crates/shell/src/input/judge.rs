@@ -24,6 +24,8 @@ pub(super) struct Judge {
     holding: Vec<(u8, Action)>,
     /// The keys whose down went to the HUD: their repeats follow it.
     typed: [bool; 256],
+    /// The modifiers held, as told last.
+    told: (Modifiers, mpsc::UnboundedSender<Modifiers>),
 }
 
 /// Where the user is as a key comes.
@@ -51,8 +53,22 @@ impl Moment {
 }
 
 impl Judge {
-    pub fn new(shared: Arc<Shared>, configs: Receiver<Config>, typing: mpsc::UnboundedSender<HudKey>) -> Self {
-        Self { matcher: Matcher::default(), capture: None, typing, shared, configs, holding: Vec::new(), typed: [false; 256] }
+    pub fn new(
+        shared: Arc<Shared>,
+        configs: Receiver<Config>,
+        typing: mpsc::UnboundedSender<HudKey>,
+        modifiers: mpsc::UnboundedSender<Modifiers>,
+    ) -> Self {
+        Self {
+            matcher: Matcher::default(),
+            capture: None,
+            typing,
+            shared,
+            configs,
+            holding: Vec::new(),
+            typed: [false; 256],
+            told: (Modifiers::default(), modifiers),
+        }
     }
 
     /// Whether to hide the key from every app.
@@ -64,6 +80,7 @@ impl Judge {
         // A modifier held as the run goes live still counts for the keys pressed with it.
         if held {
             self.matcher.track(vk, true);
+            self.tell_modifiers();
             return false;
         }
         let now = Moment { hud: self.shared.hud(), live: self.shared.live.load(Relaxed), in_front: OnceCell::new() };
@@ -86,7 +103,15 @@ impl Judge {
             self.release(vk);
         }
         let hidden = !repeat && self.fire(vk, down, &now);
+        self.tell_modifiers();
         self.type_inside(stroke, hidden, &now)
+    }
+
+    fn tell_modifiers(&mut self) {
+        let (held, (was, tell)) = (self.matcher.modifiers(), &mut self.told);
+        if std::mem::replace(was, held) != held {
+            let _ = tell.unbounded_send(held);
+        }
     }
 
     /// What waited for the up of `vk`.
@@ -153,7 +178,7 @@ mod tests {
 
     #[test]
     fn a_sibling_changing_does_not_release_a_held_key_but_a_rebind_does() {
-        let mut judge = Judge::new(Arc::default(), channel().1, mpsc::unbounded().0);
+        let mut judge = Judge::new(Arc::default(), channel().1, mpsc::unbounded().0, mpsc::unbounded().0);
         let (sent, released) = channel();
         let up: Action = Arc::new(move || sent.send(()).unwrap());
         let key = |vk, release| {
@@ -176,5 +201,21 @@ mod tests {
         assert!(released.try_recv().is_ok());
         judge.stroke(press(false));
         assert!(released.try_recv().is_err());
+    }
+
+    #[test]
+    fn modifiers_are_told_as_they_change_and_only_then() {
+        let (tell, mut told) = mpsc::unbounded();
+        let mut judge = Judge::new(Arc::default(), channel().1, mpsc::unbounded().0, tell);
+        let mut key = |vk, down, repeat| judge.stroke(Stroke { vk, down, repeat, held: false, scan: 0 });
+        key(0xA2, true, false);
+        key(0xA2, true, true);
+        key(65, true, false);
+        key(0xA3, true, false);
+        key(0xA2, false, false);
+        key(0xA3, false, false);
+        let control = Modifiers { control: true, ..Modifiers::default() };
+        assert_eq!([told.try_recv().ok(), told.try_recv().ok()], [Some(control), Some(Modifiers::default())]);
+        assert!(told.try_recv().is_err());
     }
 }

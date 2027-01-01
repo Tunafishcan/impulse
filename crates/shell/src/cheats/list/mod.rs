@@ -9,7 +9,7 @@ mod table;
 
 use client::{
     Load,
-    library::{Choice, Game, Support},
+    library::{Game, Support},
     trainer::Sheet,
 };
 use gpui_kit::{
@@ -20,6 +20,7 @@ use gpui_kit::{
 };
 
 use i18n::Arg;
+use model::StoreId;
 use tweak_ui::{
     Role, Text, tokens,
     widgets::{Press, Rows, Size, Variant, button, callout, icon, keycap, rows, text, text_field},
@@ -32,7 +33,7 @@ use super::{
 };
 use crate::{
     library::catalog_failed,
-    run::{ended_callout, run_note},
+    run::{ended_callout, play_note, run_note},
     trainer::outdated,
     ui::{
         assets::Icon,
@@ -56,7 +57,7 @@ impl CheatList {
         // A dock frames the list, which goes edge to edge there: what shows above it keeps off the dock's edges.
         let head = v_flex().gap(gap).when(docked, |head| head.p(gap)).children(ended);
         if let Some(card) = self.placeholder(game, cx) {
-            return column.child(head.child(card));
+            return column.child(head.children(play_note(self.runs.read(cx), &game.id, cx)).child(card));
         }
         let sheet = self.trainers.read(cx).sheet(&game.id);
         let Some((sheet, printed)) = sheet.zip(self.printed.as_ref()).filter(|(sheet, printed)| printed.sheet == sheet.id) else {
@@ -138,13 +139,20 @@ impl CheatList {
             return catalog_failed(failure, cx);
         }
         let tk = tokens(cx);
-        let heading = tf(cx, key::CHEATS_NO_TRAINER, &[("game", Arg::Str(&game.name))]);
-        let body = match game.others().next() {
-            Some(other) => tf(cx, key::CHEATS_OTHER_STORE, &[("store", Arg::Str(&other.store))]),
-            None => t(cx, key::CHEATS_NO_TRAINER_BODY),
+        let (heading, body) = if let Some(file) = game.unread() {
+            let steam = game.install_in_use().and_then(|install| install.origin.store_id()).and_then(StoreId::steam_app);
+            let body = if client::wine() && steam.is_some() { key::CHEATS_UNREAD_LINUX } else { key::CHEATS_UNREAD_BODY };
+            (key::CHEATS_UNREAD, tf(cx, body, &[("file", Arg::Str(file))]))
+        } else {
+            let body = match game.others().next() {
+                Some(other) => tf(cx, key::CHEATS_OTHER_STORE, &[("store", Arg::Str(&other.store))]),
+                None => t(cx, key::CHEATS_NO_TRAINER_BODY),
+            };
+            (key::CHEATS_NO_TRAINER, body)
         };
+        let heading = tf(cx, heading, &[("game", Arg::Str(&game.name))]);
         let uses = game.others().enumerate().map(|(at, other)| {
-            let (id, from) = (game.id.clone(), other.record.clone());
+            let (id, from) = (game.id.clone(), other.record.id.clone());
             button(
                 ("use-trainer", at),
                 tf(cx, key::CHEATS_USE_TRAINER, &[("store", Arg::Str(&other.store))]),
@@ -154,7 +162,7 @@ impl CheatList {
                 cx,
             )
             .on_press(cx.listener(move |list, _, _, cx| {
-                list.library.update(cx, |library, cx| library.set_trainer(&id, Choice::record(&from), cx));
+                list.library.update(cx, |library, cx| library.set_trainer(&id, Some(&from), cx));
             }))
         });
         let id = game.id.clone();

@@ -214,7 +214,7 @@ impl Saved {
     }
 
     /// Whether the map's pin `id` is hidden: by the user, or by a pack on unless the user shows it anyway.
-    pub(crate) fn hides(&self, id: &str) -> bool {
+    pub fn hides(&self, id: &str) -> bool {
         self.hidden(id) || self.pack_hides(id)
     }
 
@@ -247,10 +247,8 @@ impl Saved {
         if let Some(original) = pin.stands_for().filter(|original| map.pins.iter().any(|pin| pin.id == *original)) {
             self.set_hidden(original, true);
         }
-        let group = pin.group.clone().filter(|group| matches!(group, Link::Map(_)));
-        let at = model::Point { x: pin.at.0, y: pin.at.1 };
-        let fresh = UserPin::new(at, pin.position, layers.color_of(&pin));
-        let (name, description, media, origin) = (pin.name, pin.description, pin.media, pin.origin);
-        Some(self.push(UserPin { name, description, group, icon, media, origin, ..fresh }))
+        let color = layers.color_of(&pin);
+        let group = pin.group.filter(|group| matches!(group, Link::Map(_)));
+        Some(self.push(UserPin { color, group, icon, ..pin }))
     }
 }

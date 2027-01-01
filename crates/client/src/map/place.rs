@@ -21,7 +21,7 @@ pub enum Destination {
 
 impl<'a> PinRef<'a> {
     pub(crate) fn destination(self, map: &Map) -> Option<Destination> {
-        let (at, position) = self.geometry();
+        let (at, position) = self.geometry(map);
         match (self, position) {
             (Self::Mine(_), None) if map.frame.is_some() => Some(Destination::Plane(at)),
             (_, Some(to)) if to.into_iter().all(f64::is_finite) => Some(match self {
@@ -47,10 +47,10 @@ impl<'a> PinRef<'a> {
         }
     }
 
-    fn geometry(self) -> (Point, Option<[f64; 3]>) {
+    fn geometry(self, map: &Map) -> (Point, Option<[f64; 3]>) {
         match self {
             Self::Map(pin) => (pin.at, pin.position),
-            Self::Mine(pin) => (plane(pin.at), pin.position),
+            Self::Mine(pin) => (pin.drawn_on(map), pin.position_on(map)),
         }
     }
 }
@@ -154,7 +154,7 @@ impl Place {
 
     /// Distance changes with every fix, independently of Found and group membership.
     pub fn geometry(&self, map: &Map, saved: &Saved) -> Option<(Point, Option<[f64; 3]>)> {
-        Some(self.resolve(map, saved)?.geometry())
+        Some(self.resolve(map, saved)?.geometry(map))
     }
 
     /// Resolves even a hidden original for desktop inspection. Visibility belongs to the caller.
@@ -164,7 +164,7 @@ impl Place {
             PinRef::Map(pin) => (&pin.name, Some(pin.group)),
             PinRef::Mine(pin) => (&pin.name, layers.group_of(pin)),
         };
-        let (at, position) = entry.geometry();
+        let (at, position) = entry.geometry(map);
         let (original, found) = entry.progress(saved);
         Some(Located { name, at, position, found, group, place: self.clone(), original })
     }

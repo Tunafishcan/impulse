@@ -13,17 +13,23 @@ pub(in crate::run) struct Seen {
     game: GameId,
     /// What the watch follows: the trainer's target in the install in use.
     rule: Rule,
-    /// `Some(None)` while it does not run; `None` once the watch could not start or stopped: Attach then finds out on
-    /// press, as before, and the watch is not tried again for this rule.
-    state: Option<Option<Process>>,
+    program: Presence,
     _watch: Task<()>,
 }
 
+/// Whether the program a trainer waits for runs.
+#[derive(PartialEq)]
+pub(in crate::run) enum Presence {
+    Running(Process),
+    Absent,
+    /// Nothing watches for it, or the watch failed and is not tried again for this rule: Attach finds out on press.
+    Unknown,
+}
+
 impl Runs {
-    /// `game`'s program while a trainer the user starts waits for it: `Some(None)` while it does not run.
-    pub fn seen(&self, game: &GameId) -> Option<Option<&Process>> {
-        let seen = self.seen.as_ref().filter(|seen| seen.game == *game)?;
-        seen.state.as_ref().map(Option::as_ref)
+    /// `game`'s program while a trainer waits for the user to start it.
+    pub(in crate::run) fn seen(&self, game: &GameId) -> &Presence {
+        self.seen.as_ref().filter(|seen| seen.game == *game).map_or(&Presence::Unknown, |seen| &seen.program)
     }
 
     /// `game`'s trainer attaches only to a game the user started: Attach, with Start game beside it where it can be.
@@ -42,47 +48,41 @@ impl Runs {
             return;
         }
         self.seen = wanted.map(|(game, rule)| {
-            let (state, watch) = match run::seen(rule.clone()) {
+            let (program, watch) = match run::seen(rule.clone()) {
                 Ok(mut changes) => (
-                    Some(None),
+                    Presence::Absent,
                     cx.spawn(async move |runs, cx| {
                         while let Some(process) = changes.next().await {
-                            runs.update(cx, |runs, cx| runs.saw(Some(process), cx)).ok();
+                            let program = process.map_or(Presence::Absent, Presence::Running);
+                            runs.update(cx, |runs, cx| runs.saw(program, cx)).ok();
                         }
                         // The watch's thread logged why it stopped.
-                        runs.update(cx, |runs, cx| runs.saw(None, cx)).ok();
+                        runs.update(cx, |runs, cx| runs.saw(Presence::Unknown, cx)).ok();
                     }),
                 ),
                 Err(e) => {
                     log::warn!("cannot watch for {game}'s program: {e}");
-                    (None, Task::ready(()))
+                    (Presence::Unknown, Task::ready(()))
                 }
             };
-            Seen { game, rule, state, _watch: watch }
+            Seen { game, rule, program, _watch: watch }
         });
         cx.emit(RunEvent::Seen);
         cx.notify();
     }
 
-    fn saw(&mut self, state: Option<Option<Process>>, cx: &mut Context<Self>) {
-        let Some(seen) = self.seen.as_mut().filter(|seen| seen.state != state) else { return };
-        seen.state = state;
+    fn saw(&mut self, program: Presence, cx: &mut Context<Self>) {
+        let Some(seen) = self.seen.as_mut().filter(|seen| seen.program != program) else { return };
+        seen.program = program;
         cx.emit(RunEvent::Seen);
         cx.notify();
         // A run resumed after a restart as administrator waits for the game to be seen too.
         self.resume_start(cx);
     }
 
-    /// Start game from the game list: the game alone, so a launch waiting for it is dropped.
-    pub fn start_alone(&mut self, game: GameId, cx: &mut Context<Self>) {
-        if !self.is_active() {
-            self.resume = None;
-            self.start_game(game, cx);
-        }
-    }
-
     /// Start game: the game alone through its launcher, as the user would start it. A failure shows as the run's line
-    /// unless a run came since; an older one goes as the user tries again.
+    /// unless a run came since; an older one goes as the user tries again. Never offered where
+    /// `outside` starts the games: `starter` has any trainer attach there.
     pub fn start_game(&mut self, game: GameId, cx: &mut Context<Self>) {
         let Some(listed) = self.library.read(cx).game(&game).filter(|listed| self.starts(listed)) else {
             return;
@@ -90,9 +90,6 @@ impl Runs {
         let Some(site) = listed.target() else { return };
         let trainer = listed.stamp.trainer.clone();
         self.failures.clear();
-        if self.hand_over(&game, &site, false, cx) {
-            return;
-        }
         self.starts += 1;
         cx.notify();
         let starts = self.starts;

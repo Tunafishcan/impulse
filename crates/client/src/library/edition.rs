@@ -32,6 +32,11 @@ pub(super) fn file(record: &model::Game) -> Option<String> {
     Some(normalize_folder(Path::new(record.exe.as_deref()?)))
 }
 
+/// Whether `exe` is the very file `record` is known by.
+pub(super) fn known_by(record: &model::Game, exe: &Path) -> bool {
+    file(record).is_some_and(|own| normalize_folder(exe).strip_suffix(&own).is_some_and(|folder| folder.ends_with('\\')))
+}
+
 /// Whether `matched`'s game is in `install`: the record a picked executable was saved with may not be.
 fn held(install: &Install, matched: &Match) -> bool {
     matched.build.is_some() || !install.origin.is_picked()
@@ -77,7 +82,7 @@ impl Game {
         let used = started.as_deref().unwrap_or(picked);
         let parts = &self.parts;
         let part = |id: &Ref| parts.iter().find(|part| part.id == *id);
-        for Found { install, matches } in [&mut self.install, &mut self.other].into_iter().flatten() {
+        for Found { install, matches, .. } in [&mut self.install, &mut self.other].into_iter().flatten() {
             matches.sort_by_key(|matched| {
                 (!held(install, matched), part(&matched.record).and_then(|part| file(part)).as_deref() != Some(used))
             });

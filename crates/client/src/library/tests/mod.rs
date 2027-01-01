@@ -30,6 +30,7 @@ pub(crate) fn found(origin: Origin, location: &str, matches: &[(&Ref, Option<u32
     Found {
         install,
         matches: matches.iter().map(|(record, build)| Match { record: (*record).clone(), build: *build, app: None, via: None }).collect(),
+        unread: None,
     }
 }
 
@@ -99,7 +100,7 @@ fn engine() -> model::EngineId {
 }
 
 fn searched(finds: &[Find], query: &str) -> Vec<usize> {
-    crate::search::rank(finds, query, |find| (&find.search, "", u8::from(find.row.is_none())))
+    crate::search::rank(finds, query, finds.len(), |find| (&find.search, "", u8::from(find.row.is_none())))
 }
 
 fn with_exe(mut record: model::Game, exe: &str) -> model::Game {

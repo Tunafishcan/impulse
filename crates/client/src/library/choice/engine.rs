@@ -41,6 +41,11 @@ impl Game {
         }
     }
 
+    /// The install with no trainer's say in it.
+    pub fn site(&self) -> Option<Site> {
+        self.target_from(None)
+    }
+
     fn target_from(&self, from: Option<&Choice>) -> Option<Site> {
         let found = self.install.as_ref()?;
         let mut install = found.install.clone();

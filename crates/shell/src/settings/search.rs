@@ -28,7 +28,7 @@ use tweak_ui::{
 };
 
 use super::{
-    Listed,
+    Setting,
     view::{Destination, SettingsView, Tab, Within},
 };
 use crate::{
@@ -50,7 +50,7 @@ pub(super) struct Finder {
     /// Into `found`: what Enter opens.
     selected: usize,
     scroll: VirtualListScrollHandle,
-    _kept: [Subscription; 3],
+    _kept: [Subscription; 4],
 }
 
 impl Finder {
@@ -61,10 +61,14 @@ impl Finder {
             InputEvent::PressEnter { .. } => view.go(view.finder.selected, window, cx),
             _ => {}
         });
-        // A language changes what each find says and which match.
         let texts = cx.observe_global::<Texts>(|view, cx| view.refind(cx));
+        let look = cx.observe_global::<crate::ui::Look>(|view, cx| {
+            if view.searching(cx) {
+                view.refind(cx);
+            }
+        });
         let (found, sizes, scroll) = (Vec::new(), Rc::default(), VirtualListScrollHandle::new());
-        Self { field, found, sizes, selected: 0, scroll, _kept: [typed, relabel, texts] }
+        Self { field, found, sizes, selected: 0, scroll, _kept: [typed, relabel, texts, look] }
     }
 }
 
@@ -168,13 +172,13 @@ impl SettingsView {
         !self.finder.field.read(cx).value().trim().is_empty()
     }
 
-    fn listed(&self, tab: Tab) -> Listed {
+    fn listed(&self, tab: Tab, cx: &App) -> Vec<Setting> {
         match (tab, self.tabs.of(tab)) {
-            (_, Some(page)) => page.listed,
-            (Tab::Appearance, _) => Self::appearance_listed,
+            (_, Some(page)) => (page.listed)(),
+            (Tab::Appearance, _) => Self::appearance_listed(tweak_ui::look::knobs(cx)),
             // Its rows are all named at run time.
-            (Tab::Sources, _) => Vec::new,
-            _ => Self::app_listed,
+            (Tab::Sources, _) => Vec::new(),
+            _ => Self::app_listed(),
         }
     }
 
@@ -187,7 +191,7 @@ impl SettingsView {
     fn hits(&self, cx: &App) -> Vec<Hit> {
         Tab::all()
             .flat_map(|(tab, name, _)| {
-                let settings = (self.listed(tab))().into_iter().filter(|setting| Self::has_row(setting, cx)).map(move |setting| {
+                let settings = self.listed(tab, cx).into_iter().map(move |setting| {
                     let also: Vec<Key> = setting.hint.into_iter().chain(setting.section).collect();
                     Hit::keyed(tab, Some((setting.anchor(), setting.fold.map(Within::Fold))), setting.title, &also, cx)
                 });
@@ -276,7 +280,7 @@ impl SettingsView {
 }
 
 fn grouped(hits: &[Hit], query: &str, title: impl Fn(Key) -> SharedString) -> Vec<Match> {
-    let mut ranked = rank(hits, query, |hit| (&hit.search, &hit.english, 0));
+    let mut ranked = rank(hits, query, hits.len(), |hit| (&hit.search, &hit.english, 0));
     ranked.sort_by_key(|&at| page(hits[at].tab).0);
     let mut previous = None;
     ranked

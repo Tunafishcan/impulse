@@ -21,6 +21,7 @@ use super::Published;
 use crate::{
     map::Maps,
     remote::{Dirty, Remote, State},
+    ui::{key, text::t},
 };
 
 #[derive(Default)]
@@ -84,8 +85,10 @@ impl Remote {
         let Some(screen) = on.map.screens.0.get_mut(&watch).filter(|screen| screen.lists(scene)) else { return };
         let Some(device) = on.views.map_device(watch, scene) else { return };
         let catalog = map.catalog(self.maps.read(cx), cx);
-        if let Some(change) = screen.apply(command, map, &catalog) {
-            Devices::save_layer(&mut self.devices, device, &map.map_id, change);
+        if let Some(change) = screen.apply(command, map, &catalog)
+            && !Devices::save_layer(&mut self.devices, device, &map.map_id, change)
+        {
+            on.views.note(device, &t(cx, key::REMOTE_NOTE_UNSAVED));
         }
         self.touch(Dirty::LISTS, cx);
     }

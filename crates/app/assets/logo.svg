@@ -1,1 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="3.2" fill="#0A0B0A"/><path d="M0.000 7.740L4.156 7.350L7.132 2.772L9.865 10.971L11.510 7.350L12.090 7.350L16.000 7.740L16.000 7.860L12.090 8.250L9.735 13.429L6.868 4.828L4.644 8.250L4.156 8.250L0.000 7.860Z" fill="#C6FF3D"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+<defs>
+<linearGradient id="tile" x2="0" y2="1"><stop stop-color="#102B32"/><stop offset="1" stop-color="#080F1B"/></linearGradient>
+<radialGradient id="shine" cx=".76" cy="-.26" r=".9"><stop stop-color="#1C7666" stop-opacity=".88"/><stop offset="1" stop-color="#1C7666" stop-opacity="0"/></radialGradient>
+<linearGradient id="fold" x2="0" y2="1"><stop stop-color="#00876C"/><stop offset=".333" stop-color="#6BFFE1"/><stop offset=".667" stop-color="#34D399"/><stop offset="1" stop-color="#08765B"/></linearGradient>
+<linearGradient id="left"><stop stop-color="#38D899"/><stop offset="1" stop-color="#91FFE2"/></linearGradient>
+<linearGradient id="right"><stop stop-color="#09B493"/><stop offset="1" stop-color="#4EFFBA"/></linearGradient>
+<filter id="shadow" color-interpolation-filters="sRGB"><feDropShadow dx="0" dy="3" stdDeviation="4" flood-opacity=".8"/></filter>
+</defs>
+<rect width="160" height="160" rx="32" fill="url(#tile)"/>
+<rect width="160" height="160" rx="32" fill="url(#shine)"/>
+<path d="M8 79 50 74 71 27 91 107 103 74 152 79V81L110 86 88 135 68 55 56 86 8 81Z" fill="url(#fold)" filter="url(#shadow)"/>
+<path d="M8 79 50 74 71 27 68 55 56 86 8 81Z" fill="url(#left)"/>
+<path d="M91 107 103 74 152 79V81L110 86 88 135Z" fill="url(#right)"/>
+</svg>

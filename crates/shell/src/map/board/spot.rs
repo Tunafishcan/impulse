@@ -1,31 +1,32 @@
 //! A pin named by id on a map that may still be on its way: its card opened, or marked found, now or as it comes in.
 
-use client::map::state::Tally;
 use gpui_kit::{Context, SharedString};
-use model::Ref;
+use model::{Point, Ref};
 
-use super::{Board, BoardEvent, Pinned, Place};
+use super::{Board, BoardEvent, Pinned};
 use crate::Load;
 
-/// A pin `Then::Found` marked: its name, and its group with the group's count after.
-#[derive(Clone)]
-pub struct Found {
-    pub name: SharedString,
-    pub group: Option<SharedString>,
-    pub tally: Option<Tally>,
-}
-
 /// A pin on its map, by id: what MARK FOUND, SHOW ON MAP and tracking act on, after the toast too.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, Debug)]
 pub struct Spot {
     pub(in crate::map) map: Ref,
     pub(in crate::map) pin: Pinned,
+    /// Where it was: a map may have several pins of its id.
+    pub(in crate::map) at: Point,
+}
+
+/// A pin that moved is the same one.
+impl PartialEq for Spot {
+    fn eq(&self, other: &Self) -> bool {
+        (&self.map, &self.pin) == (&other.map, &other.pin)
+    }
 }
 
 pub enum Then {
     /// Its card, the camera on it.
-    Open(Pinned),
-    Found(Pinned),
+    Open(Spot),
+    /// Found, or not.
+    Mark(Vec<Pinned>, bool),
 }
 
 impl Board {
@@ -42,25 +43,19 @@ impl Board {
         let Load::Ready(map) = &self.map else { return };
         let Some(then) = self.waiting.take() else { return };
         match then {
-            Then::Open(Pinned::Map(id)) => self.select_id(&id, cx),
-            Then::Open(Pinned::Mine(id)) => self.select_mark(id, true, cx),
-            Then::Found(pin) => {
-                let Some(place) = pin.place(map) else { return };
-                self.set_found(std::slice::from_ref(&place), true, cx);
-                if let Some(found) = self.found(&place) {
-                    cx.emit(BoardEvent::Found(found));
+            Then::Open(Spot { pin: Pinned::Mine(id), .. }) => self.select_mark(id, true, cx),
+            Then::Open(Spot { pin, at, .. }) => {
+                if let Some(index) = pin.index_near(map, at) {
+                    self.select(index, true, cx);
+                }
+            }
+            Then::Mark(pins, on) => {
+                let places: Vec<_> = pins.iter().filter_map(|pin| pin.place(map)).collect();
+                self.set_found(&places, on, cx);
+                for pin in places.iter().filter(|_| on).filter_map(|place| self.locate(place)) {
+                    cx.emit(BoardEvent::Found(SharedString::new(pin.name)));
                 }
             }
         }
-    }
-
-    fn found(&self, place: &Place) -> Option<Found> {
-        let pin = self.locate(place)?;
-        let group = pin.group.map(|at| self.layers.group(at));
-        Some(Found {
-            name: pin.name.to_owned().into(),
-            group: group.map(|group| group.name.clone().into()),
-            tally: group.map(|group| group.tally),
-        })
     }
 }

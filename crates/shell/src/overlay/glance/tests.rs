@@ -1,4 +1,4 @@
-//! Real notes in the four default dock sizes. No account, source or game.
+//! Real notes in the default dock sizes. No account, source or game.
 
 use std::{
     cell::Cell,
@@ -75,7 +75,8 @@ impl Frames {
 }
 
 fn rect(kind: Kind) -> Area {
-    let bounds = docks::below_header((kind.dock().first)(size(px(1920.), px(1080.)))).to_device_pixels(1.);
+    let Some(dock) = kind.dock() else { return Area { left: 0, top: 0, width: 232, height: 232 } };
+    let bounds = docks::below_header((dock.first)(size(px(1920.), px(1080.)))).to_device_pixels(1.);
     Area { left: 0, top: 0, width: bounds.size.width.0 as u32, height: bounds.size.height.0 as u32 }
 }
 
@@ -122,7 +123,7 @@ async fn measure(cx: &mut AsyncApp) -> Result<()> {
         motion
     });
     let frames = Rc::new(Frames::default());
-    let count = if mode == "hud" { 1 } else { 4 };
+    let count = if mode == "hud" { 1 } else { KINDS.len() };
     let rails: Vec<_> = (0..count).map(|_| cx.update(note)).collect();
     match mode.as_str() {
         "atlas" => packed(&rails, frames.clone(), cx).await?,

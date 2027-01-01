@@ -112,7 +112,7 @@ impl TableSelect {
     fn pick(&self, game: &Game, at: usize, source: &SourceId, window: &mut Window, cx: &mut Context<Self>) {
         match choices(game).nth(at) {
             Some(choice) => {
-                self.library.update(cx, |library, cx| library.set_trainer(&game.id, Some(choice.clone()), cx));
+                self.library.update(cx, |library, cx| library.set_trainer(&game.id, Some(choice.names()), cx));
             }
             None if at == choices(game).count() => import(&self.library, Some(game.id.clone()), source.clone(), None, cx),
             None => (self.open_sources)(source, window, cx),

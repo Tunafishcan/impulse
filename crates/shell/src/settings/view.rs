@@ -2,9 +2,8 @@
 
 use client::looks::Refused;
 use gpui_kit::{
-    App, Axis, Context, Div, Entity, EventEmitter, IntoElement, Render, ScrollHandle, StyleRefinement, Window,
-    component::{input::InputState, scroll::ScrollableElement, v_flex},
-    div,
+    App, Context, Div, Entity, EventEmitter, IntoElement, Render, ScrollHandle, Window,
+    component::{input::InputState, v_flex},
     prelude::*,
     px,
 };
@@ -12,7 +11,7 @@ use i18n::Key;
 use model::SourceId;
 use tweak_ui::{
     Role, tokens,
-    widgets::{Anchor, DialogHandle, Spotted, badge, dialog, pages, pop_inner_radius, spot, tabs},
+    widgets::{Anchor, DialogHandle, Spotted, badge, spot, tabs},
 };
 
 use super::{
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::ui::{
     assets::Icon,
-    dialog::{Kept, headed, show},
+    dialog::{Kept, beside, paged, rail, show},
     key, redraw_on,
     text::t,
 };
@@ -133,8 +132,6 @@ impl Tabs {
     }
 }
 
-/// The dialog at most, a narrower or shorter window shrinks it.
-const SIZE: (f32, f32) = (1032., 718.);
 /// A page's widest: a row's name and its control stay in one glance.
 const PAGE: f32 = 760.;
 
@@ -210,14 +207,8 @@ impl SettingsView {
         }
         // What the last look left open or refused is cleared as the next opens: the card drew it through its exit.
         (self.refused, self.renaming) = (None, None);
-        let view = cx.entity();
-        // Cached: the host builds the card anew in every frame.
-        let card = move |handle: &DialogHandle, _: &mut Window, cx: &mut App| {
-            let body = view.clone().cached(StyleRefinement::default().flex_1().min_h_0());
-            headed(t(cx, key::SETTINGS), SIZE.0, Some(handle), body, cx).h(px(SIZE.1)).max_h_full()
-        };
         let closed = cx.weak_entity();
-        let settings = dialog(t(cx, key::SETTINGS), card).on_close(move |window, cx| {
+        let settings = paged(key::SETTINGS, cx.entity(), cx).on_close(move |window, cx| {
             closed
                 .update(cx, |view, cx| {
                     if !view.is_open(cx) {
@@ -292,11 +283,10 @@ impl SettingsView {
     }
 
     fn rail(&self, cx: &Context<Self>) -> Div {
-        let tk = tokens(cx);
         let index = |tab| TABS.iter().position(|&(id, ..)| id == tab).unwrap_or_default();
         let (alpha, view) = (t(cx, key::ALPHA), cx.weak_entity());
         let labels = TABS.map(|(_, name, _)| t(cx, name));
-        let rail = tabs("settings-tabs", t(cx, key::SETTINGS), labels, index(self.tab), move |at, _, cx| {
+        let tabs = tabs("settings-tabs", t(cx, key::SETTINGS), labels, index(self.tab), move |at, _, cx| {
             view.update(cx, |view, cx| view.show_tab(TABS[at].0, cx)).ok();
         })
         .vertical()
@@ -304,20 +294,9 @@ impl SettingsView {
         .badge(index(Tab::Plugins), alpha.clone(), badge(alpha, Role::Warning).small());
         let pages = match self.searching(cx) {
             true => self.finds_list(cx),
-            false => rail.flex_1().min_h_0().into_any_element(),
+            false => tabs.flex_1().min_h_0().into_any_element(),
         };
-        v_flex()
-            .flex_none()
-            .w(px(226.))
-            .gap(tk.u(3.))
-            .px(tk.u(3.))
-            .py(tk.u(4.))
-            .rounded_bl(pop_inner_radius(cx))
-            .bg(tk.color.sunken)
-            .border_r_1()
-            .border_color(tk.color.stroke_1)
-            .child(self.search_field(cx))
-            .child(pages)
+        rail(226., cx).child(self.search_field(cx)).child(pages)
     }
 }
 
@@ -350,13 +329,6 @@ impl Render for SettingsView {
             .track_scroll(&self.tabs.scroll)
             .child(block().child(body));
         let page = v_flex().size_full().children(strip).child(page);
-        div().flex().size_full().child(self.rail(cx)).child(
-            div()
-                .relative()
-                .flex_1()
-                .min_w_0()
-                .child(pages("settings-pages", at, Axis::Vertical, page))
-                .vertical_scrollbar(&self.tabs.scroll),
-        )
+        beside(self.rail(cx), "settings-pages", at, page, &self.tabs.scroll)
     }
 }

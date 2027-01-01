@@ -19,12 +19,14 @@ use crate::{
     ui::{dialog::ask, key, redraw_on, text::t},
 };
 
-const GROUPS: [(Message, &[Global]); 5] = [
+const GROUPS: [(Message, &[Global]); 7] = [
     (key::SETTINGS_OVERLAY, &[Global::Overlay]),
     (key::OVERLAY_DOCK_MINIMAP, &[Global::Minimap, Global::ZoomIn, Global::ZoomOut]),
     (key::OVERLAY_DOCK_NEARBY, &[Global::MarkNearby, Global::ShowNearby, Global::TeleportNearby, Global::TeleportBack]),
     (key::OVERLAY_DOCK_TRACKING, &[Global::TrackNext]),
-    (key::HOTKEYS_GROUP_PINS, &[Global::PinHere, Global::PinShot]),
+    (key::HOTKEYS_GROUP_PINS, &[Global::Pins, Global::PinHere, Global::PinShot, Global::PinThere, Global::PinPut]),
+    (key::WORLD_FOCUS, &[Global::PinFound, Global::PinTrack, Global::PinTravel, Global::PinEdit, Global::PinShow, Global::PinWheel]),
+    (key::WORLD_EDITING, &Global::EDIT),
 ];
 
 const ENABLED: Setting = Setting::new(key::HOTKEYS_ENABLED, key::HOTKEYS_ENABLED_HINT);

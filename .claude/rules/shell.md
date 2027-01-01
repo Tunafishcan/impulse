@@ -15,7 +15,8 @@ The GPUI UI: one entity per slice owns its state and emits events, views draw it
 - A caption is `t(cx, key::X)`. A kept text follows a language change; a new `Texts` in the same language reloads nothing.
 - Sources come only through `Arc<Registry>`, in `content_locale(cx)`: `Cached(Some)` shows at once, `Fresh(Err)` never empties a copy, a failure shows as `why`.
 - Cheat values go one way: `Runs` → `Trainers`, one ordered writer per trainer. A row belongs to a sheet copy, a live command and its answer to an attempt. A tab selects a view, never a command target for a hidden trainer.
-- Input and the overlay follow the game, not trainer progress. The game session ends on process exit or when its last trainer leaves. STOP saves before reset and holds the install and engines through cleanup.
+- Input and the overlay follow the game, not trainer progress. The game session ends on process exit, on STOP, or when its last trainer leaves; one played with no trainer (`Playing::alone`) goes on when a trainer that joined it ends by itself. STOP saves before reset and holds the install and engines through cleanup.
+- A play keeps its `Intent` when another Impulse goes on with it: beside the game, in its place or as administrator. The wrapper hands it on unread.
 - A hook handler only forwards to a channel: no GPUI call, no lock. `Hotkeys` owns every key, the app's and the trainers', and never names the overlay: `Layer` reads the app's on `GlobalsChanged`.
 - Two hotkeys that fire on one press are a clash shown on both caps, never refused: `model::Trigger::co_fires` is the one test, the same the matcher acts on.
 - A cheat's key hidden from the game (`Bound::hide`) is hidden only while the live game is in front, judged as it fires: another app in front still gets it.
@@ -43,6 +44,7 @@ The GPUI UI: one entity per slice owns its state and emits events, views draw it
 - The cheat list's menu, flash and picked rows hold an index, and a collection's edit is the sheet's: `CheatList::drop_state` on any trainer or game change. Keep drafts with `Printed`, never submit on eviction. Readouts do not change the outline; folds and hidden sections can change it without a `TrainerEvent`.
 - `reload` (caches cleared) stops the run first.
 - `keycap` and `clipped` cut text only inside a parent with `min_w_0`.
+- A key in a button is the kit's `capped`, never a `keycap` child with paddings of its own: it stands as far from the end as from the top and bottom.
 - A key no element binds reaches only the window root, when nothing has the focus.
 - Ctrl+K, Ctrl+F and F1 come through `Page`'s keystroke observer, not bindings; Ctrl+F is Settings' search while its dialog is on top; over the game the HUD binds Ctrl+F itself.
 - Header art sits under `image_cache(retain_all(id))`: `img`'s own cache keeps every picture decoded until quit. When the banner is the background, only the stage draws it. A library refresh can change the art without an `Opened` event.

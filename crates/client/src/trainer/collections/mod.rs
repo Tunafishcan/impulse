@@ -29,9 +29,13 @@ impl Sheet {
         (active, self.changes(&values))
     }
 
-    /// Whether turning `collection` on would set a mod.
-    pub fn applies(&self, collection: &Collection) -> bool {
-        self.wanted(&collection.mods).next().is_some()
+    /// An active collection can still be turned off after its last applicable mod is removed.
+    pub fn can_toggle(&self, collection: &Collection) -> bool {
+        self.collection_on(collection.id) || self.wanted(&collection.mods).next().is_some()
+    }
+
+    pub fn collection_on(&self, id: u32) -> bool {
+        self.active.as_ref().is_some_and(|active| active.collection == id)
     }
 
     /// The mods still on because the active collection turned them on.

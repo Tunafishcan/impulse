@@ -6,7 +6,7 @@ use std::{
     net::{Ipv4Addr, TcpListener as StdListener},
     sync::Arc,
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Result, bail, ensure};
@@ -27,6 +27,7 @@ use parking_lot::Mutex;
 use tokio::{
     net::{TcpListener, TcpStream},
     runtime::Handle,
+    sync::watch,
 };
 
 use super::wire::Table;
@@ -58,6 +59,8 @@ pub struct Channel {
 }
 
 type Waiters = Arc<Mutex<HashMap<String, oneshot::Sender<Channel>>>>;
+/// When the newest connection cut before its handshake had come.
+type Cut = watch::Sender<Option<Instant>>;
 
 /// Dropping the server stops it and drops every stream.
 pub struct Server {
@@ -65,6 +68,7 @@ pub struct Server {
     /// The runtime the server's tasks and sessions' timers run on.
     pub runtime: Handle,
     waiters: Waiters,
+    cut: Cut,
     _stop: oneshot::Sender<()>,
 }
 
@@ -77,16 +81,17 @@ impl Server {
         let handle = runtime.handle().clone();
         let waiters = Waiters::default();
         let (stop, stopped) = oneshot::channel();
-        let shared = waiters.clone();
+        let cut = Cut::new(None);
+        let (shared, shared_cut) = (waiters.clone(), cut.clone());
         thread::Builder::new().name("tophat-server".into()).spawn(move || {
             runtime.block_on(async {
                 match TcpListener::from_std(listener) {
-                    Ok(listener) => accept(listener, shared, stopped).await,
+                    Ok(listener) => accept(listener, shared, shared_cut, stopped).await,
                     Err(err) => log::error!("tophat server: {err}"),
                 }
             });
         })?;
-        Ok(Self { port, runtime: handle, waiters, _stop: stop })
+        Ok(Self { port, runtime: handle, waiters, cut, _stop: stop })
     }
 
     /// Resolves with the stream whose first message registers as `client_id`. The id is
@@ -98,15 +103,26 @@ impl Server {
         waiters.insert(client_id.to_owned(), waiter);
         channel
     }
+
+    /// Whether a connection that came after `since` was cut before its handshake.
+    pub fn cut_since(&self, since: Instant) -> bool {
+        *self.cut.borrow() >= Some(since)
+    }
+
+    /// Resolves once `cut_since` is true.
+    pub async fn cut(&self, since: Instant) {
+        // Fails only without the sender, which is ours.
+        self.cut.subscribe().wait_for(|cut| *cut >= Some(since)).await.ok();
+    }
 }
 
-async fn accept(listener: TcpListener, waiters: Waiters, mut stopped: oneshot::Receiver<()>) {
+async fn accept(listener: TcpListener, waiters: Waiters, cut: Cut, mut stopped: oneshot::Receiver<()>) {
     loop {
         tokio::select! {
             _ = &mut stopped => return,
             accepted = listener.accept() => match accepted {
                 Ok((socket, _)) => {
-                    tokio::spawn(connection(socket, waiters.clone()));
+                    tokio::spawn(connection(socket, waiters.clone(), cut.clone()));
                 }
                 Err(err) => {
                     log::warn!("tophat accept: {err}");
@@ -117,11 +133,17 @@ async fn accept(listener: TcpListener, waiters: Waiters, mut stopped: oneshot::R
     }
 }
 
-async fn connection(socket: TcpStream, waiters: Waiters) {
+async fn connection(socket: TcpStream, waiters: Waiters, cut: Cut) {
+    let came = Instant::now();
     let handshake = server::Builder::new().max_concurrent_streams(MAX_STREAMS).handshake(socket);
     let mut conn = match handshake.await {
         Ok(conn) => conn,
-        Err(err) => return log::debug!("tophat handshake: {err}"),
+        Err(err) => {
+            if err.is_io() {
+                cut.send_modify(|cut| *cut = (*cut).max(Some(came)));
+            }
+            return log::debug!("tophat handshake: {err}");
+        }
     };
     while let Some(accepted) = conn.accept().await {
         match accepted {
@@ -417,6 +439,28 @@ mod tests {
             let response = soon(response).await.unwrap();
             assert_eq!(response.headers()["grpc-status"], code, "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_cut_connection_counts_from_when_it_came() {
+        let server = Server::start().unwrap();
+        let start = Instant::now();
+        let early = TcpStream::connect((Ipv4Addr::LOCALHOST, server.port)).await.unwrap();
+        // Connections are taken in order: `early` has come once this one is served.
+        let _served = session(&server, "client-1").await;
+        assert!(!server.cut_since(start), "nothing was cut yet");
+
+        let later = Instant::now();
+        drop(early);
+        soon(server.cut(start)).await;
+        assert!(!server.cut_since(later), "an earlier run's connection does not name a later one");
+    }
+
+    #[tokio::test]
+    async fn a_good_connection_after_a_cut_one_is_served() {
+        let server = Server::start().unwrap();
+        drop(TcpStream::connect((Ipv4Addr::LOCALHOST, server.port)).await.unwrap());
+        let _served = session(&server, "client-1").await;
     }
 
     #[test]

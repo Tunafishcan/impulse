@@ -37,10 +37,10 @@ impl HostedGame {
         if self.game.is_none() || self.held(cx) {
             return;
         }
-        let Some(Hosted { exe, start }) = self.game.take() else { return };
+        let Some(Hosted { exe, intent, start }) = self.game.take() else { return };
         log::info!("starting the hosted game {}", exe.display());
         if start(cx) {
-            self.runs.update(cx, |runs, cx| runs.resume(Pending::Exe(exe), cx));
+            self.runs.update(cx, |runs, cx| runs.resume(Pending::Exe(exe), intent, cx));
         }
     }
 }

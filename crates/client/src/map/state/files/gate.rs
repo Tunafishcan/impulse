@@ -7,7 +7,10 @@ use anyhow::Result;
 use model::Ref;
 use parking_lot::{Condvar, Mutex};
 
-use crate::storage::Paths;
+use crate::{
+    map::state::{Merged, Saved, replica::merge_files},
+    storage::Paths,
+};
 
 /// The maps claimed, as `Ref` text.
 static HELD: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -30,12 +33,17 @@ impl Drop for Claim {
 impl Claim {
     /// DELETE: the map's data tombstoned, its views removed. Blocking.
     pub fn erase(&self, paths: &Paths) -> Result<()> {
-        super::erase::erase(paths, &self.id)
+        Saved::read_marks(paths, &self.id).erase(paths, &self.id)
+    }
+
+    /// Late pins on a deleted map must reach disk only as tombstones.
+    pub fn merge_deleted(&self, paths: &Paths, documents: &[Vec<u8>]) -> Result<Merged> {
+        merge_files(paths, &self.id, documents, true)
     }
 
     /// Merges documents (as bytes: a `Replica` does not cross threads) into the map's files; what is then held. Blocking.
-    pub fn merge(&self, paths: &Paths, documents: &[Vec<u8>]) -> Result<crate::map::state::Merged> {
-        crate::map::state::replica::merge_files(paths, &self.id, documents)
+    pub fn merge(&self, paths: &Paths, documents: &[Vec<u8>]) -> Result<Merged> {
+        merge_files(paths, &self.id, documents, false)
     }
 }
 

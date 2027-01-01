@@ -9,7 +9,7 @@ use std::{
 
 use i18n::{ANDROID, LANGUAGES, PANEL, TABLES, WAND, android_qualifier, android_strings, coverage, panel_projection};
 
-use crate::{files, made_from, root, verdict};
+use crate::{blesses, files, made_from, root, verdict};
 
 /// Where each domain's ids are named, and the prefix its ids carry (`None`: none of the others).
 const DOMAINS: [(&str, Option<&str>); 5] = [
@@ -115,11 +115,29 @@ fn locales_follow_english() {
         .filter(|language| language.tag != "en")
         .map(|language| format!("locales/{}.ftl", language.tag))
         .map(|path| (i18n::sync(&english, &read(&path), &changed), path))
-        .map(|(synced, path)| (path, Some(synced.into_bytes())))
+        .map(|(synced, path)| (path, synced))
         .collect();
+    // Only here: an article edited on GitHub moves its percents, which is no reason to fail.
+    if blesses() {
+        made.push(("README.md".into(), progress(&english, &made)));
+    }
     // Last: a lock written before the files would lose what changed.
-    made.push((LOCK.into(), Some(i18n::lock(&english).into_bytes())));
-    made_from("locales/en.ftl", "locales", made);
+    made.push((LOCK.into(), i18n::lock(&english)));
+    made_from("locales/en.ftl", "locales", made.into_iter().map(|(path, text)| (path, Some(text.into_bytes()))));
+}
+
+/// The README with its table of how much of the app and of the wiki each language has, `synced` being their files.
+fn progress(english: &str, synced: &[(String, String)]) -> String {
+    let readme = read("README.md");
+    let (before, rest) = readme.split_once("<!-- languages -->\n").unwrap();
+    let (_, after) = rest.split_once("<!-- /languages -->").unwrap();
+    let others = LANGUAGES.iter().filter(|language| language.tag != "en").zip(synced);
+    let rows = others.map(|(language, (_, ftl))| {
+        let (app, wiki) = (coverage(english, ftl).percent(), wiki::percent(language.tag));
+        format!("| {} | {app}% | [{wiki}%](https://github.com/tweak-for-me/impulse/wiki/Home-{}) |\n", language.name, language.tag)
+    });
+    let rows: String = rows.collect();
+    format!("{before}<!-- languages -->\n\n| | App | Wiki |\n|---|---:|---:|\n{rows}\n<!-- /languages -->{after}")
 }
 
 const LOCK: &str = "locales/en.lock";

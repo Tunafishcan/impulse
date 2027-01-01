@@ -10,7 +10,6 @@ use model::{EngineId, Imported, Offer, Ref};
 use super::{Game, release_of};
 pub use selection::{Chosen, Removed, Selections};
 
-/// The trainer a game uses instead of its own: another record's, or one the user imported.
 #[derive(Clone, PartialEq)]
 pub struct Choice {
     pub offer: Offer,
@@ -21,7 +20,11 @@ pub struct Choice {
 }
 
 impl Choice {
-    /// `record`'s trainer, when it has one.
+    /// Resolve a pick against the same records and imports as a saved selection.
+    pub fn find(id: &Ref, catalog: &[model::Game], imports: &[Imported]) -> Option<Self> {
+        candidates(catalog, imports).find(|(key, _)| *key == id)?.1.choice()
+    }
+
     pub fn record(record: &model::Game) -> Option<Self> {
         Some(Self { offer: record.trainer.clone()?, name: release_of(record).into(), record: Some(record.id.clone()) })
     }
@@ -30,13 +33,12 @@ impl Choice {
         Self { offer: imported.offer.clone(), name: imported.name.as_str().into(), record: None }
     }
 
-    /// Whether it is another trainer than the one of `own`, the game's record.
     pub fn instead_of(&self, own: Option<&Ref>) -> bool {
         self.record.is_none() || self.record.as_ref() != own
     }
 
     /// What a choice keeps: its record's id, else the import's offer.
-    pub(crate) fn names(&self) -> &Ref {
+    pub fn names(&self) -> &Ref {
         self.record.as_ref().unwrap_or(&self.offer.id)
     }
 }
@@ -110,14 +112,25 @@ enum Listed<'a> {
     Import(&'a Imported),
 }
 
+impl Listed<'_> {
+    fn choice(&self) -> Option<Choice> {
+        match self {
+            Self::Record(record) => Choice::record(record),
+            Self::Import(imported) => Some(Choice::imported(imported)),
+        }
+    }
+}
+
+fn candidates<'a>(catalog: &'a [model::Game], imports: &'a [Imported]) -> impl Iterator<Item = (&'a Ref, Listed<'a>)> {
+    let records = catalog.iter().filter(|game| game.trainer.is_some()).map(|game| (&game.id, Listed::Record(game)));
+    records.chain(imports.iter().map(|table| (&table.offer.id, Listed::Import(table))))
+}
+
 pub(super) struct Choices<'a>(HashMap<Ref, Option<Listed<'a>>>);
 
 impl Choices<'_> {
     pub(super) fn get(&self, id: &Ref) -> Option<Choice> {
-        match self.0.get(id)?.as_ref()? {
-            Listed::Record(record) => Choice::record(record),
-            Listed::Import(imported) => Some(Choice::imported(imported)),
-        }
+        self.0.get(id)?.as_ref()?.choice()
     }
 }
 
@@ -128,9 +141,7 @@ pub(super) fn lookup<'a, 'id>(catalog: &'a [model::Game], imports: &'a [Imported
     if missing == 0 {
         return Choices(choices);
     }
-    let records = catalog.iter().filter(|game| game.trainer.is_some()).map(|game| (&game.id, Listed::Record(game)));
-    let tables = imports.iter().map(|table| (&table.offer.id, Listed::Import(table)));
-    for (id, listed) in records.chain(tables) {
+    for (id, listed) in candidates(catalog, imports) {
         if let Some(slot @ None) = choices.get_mut(id) {
             *slot = Some(listed);
             missing -= 1;

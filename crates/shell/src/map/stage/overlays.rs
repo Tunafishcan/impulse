@@ -20,7 +20,11 @@ use tweak_ui::{
     },
 };
 
-use super::{Stage, input::KEY_ZOOM, player::player_menu};
+use super::{
+    Stage,
+    input::{Grip, KEY_ZOOM},
+    player::player_menu,
+};
 use crate::{
     Load,
     map::{
@@ -58,10 +62,13 @@ pub(super) enum Menu {
 }
 
 impl Stage {
-    /// Escape: the corner's menu or THIS SPOT; false when neither was open. The focus goes to the map: where it was is
+    /// Escape: a drag, the corner's menu or THIS SPOT; false when there was none. The focus goes to the map: where it was is
     /// drawn no more.
     pub fn close_top(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.menu != Menu::Closed {
+        if self.drag.take().is_some_and(|drag| drag.moved || matches!(drag.grip, Grip::Told(_))) {
+            // What was on its way stays where it was.
+            cx.notify();
+        } else if self.menu != Menu::Closed {
             self.take_focus(window, cx);
             self.set_menu(Menu::Closed, cx);
         } else if self.shown.target.is_some() {
@@ -153,11 +160,14 @@ impl Stage {
         let more = self.more.as_ref()?;
         let tk = tokens(cx);
         let turned = self.turn.is_some() || self.camera.is_some_and(|camera| camera.angle() != 0.);
+        let asks = self.tie.as_ref().is_some_and(|tie| tie.read(cx).asks());
         let buttons = v_flex()
             .occlude()
             .gap(tk.u(2.))
             .children(map.filter(|_| turned).map(|_| self.north_plate(cx)))
-            .children(map.filter(|map| board.tracks(map)).map(|_| self.follow_plate(board, cx)))
+            // The marker that ties the map stands there.
+            .when(asks, |buttons| buttons.child(div().h(px(BUTTON))))
+            .children(map.filter(|map| board.tracks(map) && !asks).map(|_| self.follow_plate(board, cx)))
             .children(map.map(|_| zoom_plate(cx)))
             .child(self.menus_plate(map, board, more, cx));
         Some(buttons.absolute().right(px(MARGIN)).bottom(px(MARGIN)))
@@ -245,6 +255,7 @@ impl Stage {
                     chip(Text::Code, format!("{ax} {x:.0} · {ay} {y:.0} · {az} {z:.0}").into(), tk.color.accent.ink, tk.color.accent.edge)
                 })
             })
+            .children(self.sign.clone())
             .when_some(board.note.as_ref(), |strip, failure| {
                 strip.child(chip(Text::Meta, failed(cx, key::TELEPORT_FAILED, failure), tk.color.warning.ink, tk.color.warning.edge))
             })
@@ -271,7 +282,7 @@ fn with_key(name: &str, key: Key, cx: &App) -> SharedString {
 /// MAP STYLE, the map's tile sets when it has more than one, then SHOW ON MAP: its layers, grouping on the minimap for a
 /// map it shows, the rises while the player's height is told.
 fn layers_menu(map: &Map, board: &Board, cx: &Context<Stage>) -> Div {
-    let (tk, view) = (tokens(cx), board.saved.view());
+    let (tk, view, tracks) = (tokens(cx), board.saved.view(), board.tracks(map));
     let title = |label: Key| menu_title(label, cx);
     let look = view.look;
     let layer = |slot: usize, label: Key, field: fn(&mut Look) -> &mut bool| {
@@ -302,7 +313,9 @@ fn layers_menu(map: &Map, board: &Board, cx: &Context<Stage>) -> Div {
             menu.child(layer(3, key::MAP_LAYER_MINI_CLUSTERS, |look| &mut look.mini_clusters))
         })
         .when(board.standing().is_some(), |menu| menu.child(layer(4, key::MAP_LAYER_RISES, |look| &mut look.rises)))
-        .when(board.tracks(map), |menu| menu.child(player_menu(cx)))
+        .when(tracks, |menu| menu.child(player_menu(cx)))
+        // As far from the end as from the sides: a switch's row has less room under it than the player's choices.
+        .pb(tk.u(if tracks { 1. } else { 2. }))
 }
 
 #[derive(Clone, Copy)]

@@ -52,17 +52,24 @@ pub struct Failure {
     pub kind: FailureKind,
     /// The source's own words, when the kind's text says too little.
     pub message: Option<Text>,
+    /// A word of `message` and the web page behind it, which tells how to fix it.
+    pub guide: Option<(&'static str, &'static str)>,
     /// English, for the log only.
     pub detail: String,
 }
 
 impl Failure {
     pub fn new(kind: FailureKind) -> Self {
-        Self { kind, message: None, detail: String::new() }
+        Self { kind, message: None, guide: None, detail: String::new() }
     }
 
     pub fn saying(mut self, message: Text) -> Self {
         self.message = Some(message);
+        self
+    }
+
+    pub fn guided(mut self, word: &'static str, url: &'static str) -> Self {
+        self.guide = Some((word, url));
         self
     }
 }

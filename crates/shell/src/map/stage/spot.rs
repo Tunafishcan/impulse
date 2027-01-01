@@ -88,6 +88,12 @@ impl Stage {
             stage.close_spot(window, cx);
             stage.board.update(cx, |board, cx| board.add_mark(at, None, false, cx));
         }));
+        let here = board.ties(cx).map(|_| {
+            action("map-spot-here", key::MAP_HERE, Icon::Player, cx).on_press(cx.listener(move |stage, _, window, cx| {
+                stage.close_spot(window, cx);
+                stage.board.update(cx, |board, cx| board.stand(at, cx));
+            }))
+        });
         let teleport = board.teleports(map).then(|| {
             let off = board.teleport_off(board.can_teleport_to_plane(map));
             let teleport = action("map-spot-teleport", key::MAP_TELEPORT_HERE, Icon::Zap, cx).on_press_unless(
@@ -100,7 +106,7 @@ impl Stage {
             let reason = off.map(|why| text(Text::Hint, t(cx, why), cx).text_color(tk.color.text_4));
             v_flex().gap(tk.u(1.5)).child(teleport).children(reason)
         });
-        v_flex().gap(tk.u(1.5)).child(head).child(add).children(download).children(teleport)
+        v_flex().gap(tk.u(1.5)).child(head).children(here).child(add).children(download).children(teleport)
     }
 }
 

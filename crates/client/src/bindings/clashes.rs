@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use model::{Cheat, Chord, Ref, Trigger};
 
-use super::{Global, Store, Target, ValueKey};
+use super::{Store, Target, ValueKey};
 
 type Clashes = HashMap<Target, Vec<Target>>;
 
@@ -23,8 +23,7 @@ impl Store {
     /// For each hotkey another fires with, those others. A sheet clashes with itself and the app; only live sheets
     /// also clash with one another.
     pub fn clashes<'a>(&self, sheets: impl IntoIterator<Item = Bound<'a>>) -> Clashes {
-        let globals: Vec<_> =
-            Global::ALL.into_iter().filter_map(|global| Some((Target::Global(global), Trigger::Key(self.global(global)?)))).collect();
+        let globals: Vec<_> = self.globals().map(|(global, trigger)| (Target::Global(global), trigger)).collect();
         let mut clashes = Clashes::default();
         relate(&mut clashes, &globals, &globals, true);
         let mut armed = Vec::new();

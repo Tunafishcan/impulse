@@ -129,10 +129,10 @@ watch([highlight, status, view], ([id, state, controls]) => {
                     </div>
                 </div>
                 <div v-if="status === 'ready'" class="tw-panel pointer-events-auto flex shrink-0 flex-col rounded-lg *:min-h-11 *:min-w-11">
-                    <TwButton v-if="canFollow" :variant="following ? 'soft' : 'ghost'" :tone="following ? 'accent' : 'neutral'" size="lg" square icon="icon-[lucide--locate-fixed]" :pressed="following" :solid="false" :disabled="!placed && !following" :aria-label="!placed && !following ? t('panel-map-no-fix') : following ? t('panel-map-unfollow') : t('panel-map-follow')" @click="following = !following" />
+                    <TwButton v-if="canFollow" :variant="following ? 'soft' : 'ghost'" :tone="following ? 'accent' : 'neutral'" size="lg" square icon="icon-[lucide--locate-fixed]" :pressed="following" :disabled="!placed && !following" :aria-label="!placed && !following ? t('panel-map-no-fix') : following ? t('panel-map-unfollow') : t('panel-map-follow')" @click="following = !following" />
                     <TwButton variant="ghost" size="lg" icon="icon-[lucide--plus]" square :aria-label="t('panel-map-zoom-in')" @click="view?.zoomIn()" />
                     <TwButton variant="ghost" size="lg" icon="icon-[lucide--minus]" square :aria-label="t('panel-map-zoom-out')" @click="view?.zoomOut()" />
-                    <TwButton :variant="tilted ? 'soft' : 'ghost'" :tone="tilted ? 'accent' : 'neutral'" :pressed="tilted" :solid="false" size="lg" icon="icon-[lucide--box]" square :aria-label="t('panel-map-tilt')" @click="view?.tilt(following ? player?.at : undefined)" />
+                    <TwButton :variant="tilted ? 'soft' : 'ghost'" :tone="tilted ? 'accent' : 'neutral'" :pressed="tilted" size="lg" icon="icon-[lucide--box]" square :aria-label="t('panel-map-tilt')" @click="view?.tilt(following ? player?.at : undefined)" />
                     <TwButton variant="ghost" size="lg" icon="icon-[lucide--rotate-ccw]" square :aria-label="t('panel-map-fit')" @click="view?.reset()" />
                 </div>
             </div>

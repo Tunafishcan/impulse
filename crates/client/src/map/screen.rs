@@ -2,7 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::state::{Look, last_look};
+use super::{
+    autofind,
+    state::{Look, last_look},
+};
 use crate::storage::{Paths, Stored};
 
 #[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -10,12 +13,36 @@ use crate::storage::{Paths, Stored};
 pub struct Screen {
     /// Every map's, but one's under a view that keeps its own.
     pub look: Look,
-    pub sidebar_hidden: bool,
+    sidebar_hidden: bool,
+    pins_open: bool,
     /// Lists go by the distance from the player.
     pub nearest: bool,
+    /// The user closed the word beside the marker that ties a map.
+    pub tie_known: bool,
+    pub autofind: autofind::Settings,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Places,
+    Pins,
+    Hidden,
 }
 
 impl Screen {
+    pub fn side(&self) -> Side {
+        match (self.pins_open, self.sidebar_hidden) {
+            (true, _) => Side::Pins,
+            (_, true) => Side::Hidden,
+            _ => Side::Places,
+        }
+    }
+
+    pub fn set_side(&mut self, side: Side) {
+        self.sidebar_hidden = side != Side::Places;
+        self.pins_open = side == Side::Pins;
+    }
+
     /// Older builds kept the layers per map: the first time, the map saved last gives them (blocking: a folder scan).
     pub fn open(paths: &Paths) -> Stored<Self> {
         let first = !paths.map_screen().exists();
@@ -42,6 +69,18 @@ mod tests {
         },
         storage::temp_paths,
     };
+
+    #[test]
+    fn the_side_reopens_and_older_screens_keep_their_choice() {
+        let mut screen = Screen::default();
+        assert_eq!(screen.side(), Side::Places);
+        assert_eq!(serde_json::from_str::<Screen>(r#"{"sidebar_hidden":true}"#).unwrap().side(), Side::Hidden);
+        for side in [Side::Pins, Side::Places, Side::Hidden] {
+            screen.set_side(side);
+            let saved = serde_json::to_string(&screen).unwrap();
+            assert_eq!(serde_json::from_str::<Screen>(&saved).unwrap().side(), side);
+        }
+    }
 
     #[test]
     fn the_map_saved_last_under_no_view_gives_the_layers_once() {
